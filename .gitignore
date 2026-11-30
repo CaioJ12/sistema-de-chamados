@@ -1,0 +1,6 @@
+.vercel
+.env
+.env.*
+supabase/.temp
+node_modules
+.claude

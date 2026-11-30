@@ -1,0 +1,121 @@
+# Sistema de chamados e agenda
+
+Um site para receber pedidos de trabalho da equipe ("paga esse boleto", "emite a NFe do pedido 4471", "liga pro contador") e transformar esses pedidos numa agenda que a pessoa responsável consegue organizar, cumprir e mostrar depois.
+
+Ele nasceu de um problema simples. Os pedidos chegavam por WhatsApp, por bilhete e no corredor, e nada ficava registrado: quem pediu, quando, se era urgente, se já tinha sido feito. Hoje cada pedido entra com nome, cargo, dia e hora, cai num horário livre da agenda e, quando termina, quem pediu recebe uma devolutiva e pode avaliar o atendimento.
+
+**Demonstração:** https://caioj12.github.io/sistema-de-chamados/
+
+A demonstração roda inteira no navegador, com dados fictícios. Na faixa escura embaixo da tela dá para trocar de perfil e ver o sistema como Administradora, como Gerência ou como alguém do Comercial. Nada do que você fizer lá é salvo: recarregou a página, volta tudo ao início.
+
+## O que cada pessoa vê
+
+O sistema tem três tipos de acesso, e a diferença entre eles é o que mais pesou no desenho.
+
+**Quem abre chamados** (Comercial, Operacional, Jurídico, T.I e os demais cargos) vê só o formulário e os próprios pedidos. Escolhe a importância (baixa, média, alta, urgente), o tipo (pagamento, a receber, cadastrar, ligar, procurar, NFe ou outro), escreve as observações, diz quanto tempo acha que leva e pode anexar boleto, PDF ou XML da nota, print ou foto. Pode pôr na fila, marcar um dia e hora ou criar uma tarefa que se repete (todo dia útil, em dias da semana ou num dia do mês, por 7 dias, 30 dias, até uma data ou sem fim). Em "Meus chamados" acompanha o que está aberto, cancela com motivo se não precisar mais, lê a devolutiva quando o pedido é concluído e dá de 1 a 5 estrelas. Essa pessoa nunca vê a agenda, os horários nem o tempo que cada tarefa levou.
+
+**Diretoria e Gerência** veem a agenda e o histórico, mas não mexem em nada. Podem sugerir mudanças: num chamado só, pela ficha, ou reorganizando o dia inteiro num rascunho e enviando tudo como uma proposta. A agenda só muda se a administradora aceitar.
+
+**A administradora** é quem cumpre os chamados. Ela tem tudo: agenda com arrastar e esticar blocos, botões de iniciar, pausar, retomar e finalizar, devolutiva para quem pediu, aceite ou recusa de sugestões, cadastro de pessoas, feriados e folgas, e exportação do histórico em PDF ou Excel.
+
+## As regras da agenda
+
+O expediente configurado é de segunda a sexta, das 07:30 às 17:08, com almoço das 11:40 às 12:40. Algumas regras saíram do uso real e valem a pena explicar:
+
+- Um chamado posto "na fila" vai direto para o primeiro horário livre. Se não couber no dia, vai para o próximo dia útil.
+- Se alguém escolhe um horário que já está ocupado e o pedido novo é mais urgente, ele fica com o horário e o anterior é remanejado sozinho. Se a urgência for igual ou menor, o site pergunta se a pessoa quer escolher outro horário ou entrar no vago mais próximo.
+- Uma atividade que começa antes do almoço e não termina até 11:40 é dividida: para no almoço e continua às 12:40.
+- Feriados, folgas e fins de semana são pulados pelo encaixe automático, pelas repetições e pela passagem de pendências.
+- Às 17:10 de cada dia útil, uma rotina no banco pausa o que ficou em andamento (guardando o tempo já trabalhado) e passa tudo que não foi concluído para o primeiro horário livre do próximo dia útil.
+- "Organizar por relevância" reencaixa a fila do mais urgente para o menos urgente, sem tocar no que foi posicionado à mão, no que tem data escolhida por quem pediu e nas tarefas que se repetem.
+
+A aba Histórico mostra o oposto da agenda: em vez do que estava previsto, mostra o que aconteceu. Cada bloco colorido é um trecho real de trabalho, de quando alguém clicou em Iniciar ou Retomar até Pausar ou Finalizar. Duas tarefas feitas ao mesmo tempo aparecem lado a lado, e o topo mostra as horas trabalhadas na semana e a média das avaliações.
+
+## Como é feito
+
+Não há framework nem etapa de build. O site é HTML, CSS e JavaScript puro, dividido por assunto:
+
+| Arquivo | O que faz |
+|---|---|
+| `index.html`, `styles.css`, `config.js` | estrutura, visual e configuração |
+| `app.js` | login, formulário, lista, ficha do chamado, pessoas, conta, exportação |
+| `agenda.js` | grade da agenda, arrastar e esticar, organizar por relevância, feriados |
+| `historico.js` | agenda do tempo real |
+| `sugestoes.js`, `rascunho.js` | sugestões da gestão e reorganização em lote |
+| `meus.js`, `anexos.js`, `avisos.js` | área de quem pede, anexos e notificações |
+| `sw.js`, `manifest.json` | notificações com o site fechado e instalação no celular |
+| `demo.js` | o "banco de mentira" usado na demonstração |
+| `supabase/schema.sql` | banco completo: tabelas, regras de acesso, funções e rotina das 17:10 |
+| `supabase/functions/` | duas funções de servidor: cadastro de pessoas e envio de notificações |
+
+O back-end é o [Supabase](https://supabase.com): Postgres, login, armazenamento de arquivos e funções. Quase toda a lógica de negócio está no banco, em funções SQL. O site chama `abrir_chamado`, e é o banco que decide o horário, verifica conflito com o almoço e com feriados e remaneja o pedido menos urgente. Assim a regra vale igual para todo mundo, e ninguém consegue contorná-la mexendo no navegador.
+
+A privacidade também fica no banco. As regras de acesso (Row Level Security) fazem com que uma conta do Comercial receba zero linhas ao consultar a tabela de chamados, mesmo que tente pelo console do navegador. Os anexos ficam num bucket privado, e o link de cada arquivo dura cinco minutos.
+
+As notificações usam Web Push, sem serviço pago: o banco chama a função `avisos` quando um chamado é aberto, cancelado, concluído ou avaliado, e ela envia para os aparelhos inscritos. No iPhone, a pessoa precisa antes adicionar o site à tela de início (é uma exigência da Apple).
+
+O PDF e o Excel do histórico são gerados no próprio navegador, com [jsPDF](https://github.com/parallax/jsPDF) e [SheetJS](https://sheetjs.com).
+
+## Rodando a demonstração no seu computador
+
+Baixe o repositório e sirva a pasta com qualquer servidor estático. Por exemplo:
+
+```bash
+npx http-server . -p 5178
+```
+
+Depois abra http://localhost:5178. Abrir o `index.html` direto pelo explorador de arquivos também funciona, mas as notificações e o instalador do celular só funcionam com um servidor.
+
+## Instalando de verdade
+
+Leva uns 20 minutos. Você vai precisar de uma conta gratuita no Supabase e de algum lugar para hospedar arquivos estáticos (Vercel, Netlify ou o próprio GitHub Pages).
+
+1. **Crie o projeto no Supabase.** No painel, crie um projeto novo. Para a agenda funcionar com o horário de Brasília não é preciso mudar nada: o fuso está fixo como `America/Sao_Paulo` nas funções.
+
+2. **Crie o banco.** Abra *SQL Editor*, cole o conteúdo de `supabase/schema.sql` e clique em *Run*. Isso cria as tabelas, as regras de acesso, o bucket de anexos, os feriados nacionais e agenda a rotina das 17:10.
+
+3. **Publique as funções de servidor.** Com a [CLI do Supabase](https://supabase.com/docs/guides/cli) instalada:
+
+   ```bash
+   supabase login
+   supabase link --project-ref SEU-PROJETO
+   supabase functions deploy gerenciar-pessoas
+   supabase functions deploy avisos --no-verify-jwt
+   supabase secrets set SITE_URL=https://endereco-do-seu-site
+   ```
+
+   A função `avisos` não usa a verificação padrão de login porque é chamada pelo próprio banco. Ela confere um segredo interno que o `schema.sql` gerou.
+
+4. **Ligue os avisos ao banco.** De volta ao *SQL Editor*, informe o endereço da função que você acabou de publicar:
+
+   ```sql
+   insert into public.config_privada (chave, valor)
+   values ('url_avisos', 'https://SEU-PROJETO.supabase.co/functions/v1/avisos');
+   ```
+
+   Sem essa linha o sistema funciona normalmente, só não envia notificações.
+
+5. **Configure o site.** Em `config.js`, troque `demo: true` por `demo: false` e preencha `url` e `anonKey` com os valores de *Project Settings → API*. A chave `anon` pode ficar no código público: quem protege os dados são as regras do banco.
+
+6. **Ajuste os endereços de login.** Em *Authentication → URL Configuration*, ponha o endereço do seu site em *Site URL* e em *Redirect URLs*. Sem isso, o link de "Esqueci minha senha" aponta para `localhost`.
+
+7. **Publique e faça o primeiro acesso.** Suba a pasta para a hospedagem escolhida e abra o site. Como ainda não existe ninguém, a tela pede para configurar o administrador: a primeira conta criada vira administradora. As outras pessoas você cadastra depois, na aba Pessoas, já com cargo e senha inicial.
+
+## Personalizando
+
+- **Horário de trabalho e almoço**: em `agenda.js` (constante `JORNADA`) e nas funções `segmentos` e `proximo_horario_livre` do `schema.sql`. Os dois lugares precisam ter os mesmos horários.
+- **Cargos e quem vê a agenda**: `cargos` e `cargosAgenda` em `config.js`, a restrição `perfis_cargo_check` e a função `pode_ver_agenda` no banco.
+- **Tipos de chamado e cores**: o objeto `CH` em `config.js` e a restrição de `tipo` na tabela `chamados`.
+- **Horário da rotina de fim do dia**: a linha `cron.schedule` no fim do `schema.sql` (o horário é em UTC).
+
+## Limitações conhecidas
+
+O sistema foi pensado para uma pessoa cumprindo os chamados. Com mais de um administrador todos veem a mesma agenda, mas não há divisão de tarefas por responsável. Os feriados municipais e estaduais precisam ser cadastrados à mão, e os nacionais vêm preenchidos só até o fim de 2027. Não há conversa dentro do chamado: se quem pediu precisar complementar algo, hoje ele anexa um arquivo ou abre outro pedido.
+
+O `schema.sql` deste repositório foi montado a partir do banco que está em uso, já com o estado final de todas as funções. Se encontrar algum erro ao rodá-lo num projeto novo, abra uma issue.
+
+## Créditos
+
+Projeto de [Caio (CaioJ12)](https://github.com/CaioJ12), desenvolvido com a ajuda do [Claude Code](https://claude.com/claude-code). Os nomes, chamados e números da demonstração são fictícios.
+
+Licença MIT: pode usar, copiar e adaptar, mantendo o aviso de licença.

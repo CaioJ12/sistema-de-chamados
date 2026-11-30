@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chamados</title>
+<meta name="theme-color" content="#15181e" />
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Chamados" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2315181e'/><rect x='11' y='7' width='10' height='18' rx='2' fill='%23fff'/></svg>" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<div id="boot" class="boot">Carregando…</div>
+
+<!-- ============ LOGIN ============ -->
+<section id="login" class="login hidden">
+  <div class="cabinet">
+    <div>
+      <div class="wordmark"><i></i>Chamados</div>
+    </div>
+    <div>
+      <h1>Precisa de algo? Abra um chamado.</h1>
+      <p>Cada pedido entra com dia, hora e quem pediu. As cores dizem o que é e o quanto é urgente.</p>
+      <div class="tabs-stack" id="tabsStack"></div>
+      <div class="legend-imp" id="legendImp"></div>
+    </div>
+  </div>
+
+  <div class="login-side">
+    <form class="login-form" id="loginForm" novalidate>
+      <h2 id="lTitle">Entrar</h2>
+      <p id="lSub">Use o e-mail e a senha que o administrador cadastrou para você.</p>
+
+      <div id="setupFields" class="hidden">
+        <label class="field"><span>Seu nome</span><input class="input" id="sNome" autocomplete="name" maxlength="120" /></label>
+        <label class="field"><span>Cargo</span><select class="input" id="sCargo"></select></label>
+      </div>
+
+      <label class="field"><span>E-mail</span><input class="input" type="email" id="lEmail" autocomplete="email" required /></label>
+      <label class="field"><span>Senha</span>
+        <div class="pw">
+          <input class="input" type="password" id="lSenha" autocomplete="current-password" required minlength="8" />
+          <button type="button" id="pwToggle" aria-label="Mostrar senha">Mostrar</button>
+        </div>
+      </label>
+      <button class="btn full" id="lBtn" type="submit">Entrar</button>
+      <div id="lMsg" role="alert"></div>
+      <p class="login-foot" id="lFoot"><button type="button" class="link" id="esqueci">Esqueci minha senha</button><br>Sem acesso? Peça ao administrador para cadastrar você.</p>
+    </form>
+  </div>
+</section>
+
+<!-- ============ APP ============ -->
+<div id="app" class="hidden">
+  <header class="topbar">
+    <div class="in">
+      <div class="wordmark"><i></i>Chamados</div>
+      <nav class="nav" id="nav" aria-label="Seções"></nav>
+      <div class="me">
+        <div class="who"><b id="meNome"></b><small id="meCargo"></small></div>
+        <div class="avatar" id="meAv" aria-hidden="true"></div>
+        <button class="btn quiet sm" id="sair">Sair</button>
+      </div>
+    </div>
+  </header>
+  <main id="view"></main>
+</div>
+
+<div id="sheetRoot"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="demo.js"></script>
+<script src="app.js"></script>
+<script src="agenda.js"></script>
+<script src="sugestoes.js"></script>
+<script src="rascunho.js"></script>
+<script src="historico.js"></script>
+<script src="avisos.js"></script>
+<script src="meus.js"></script>
+<script src="anexos.js"></script>
+</body>
+</html>
