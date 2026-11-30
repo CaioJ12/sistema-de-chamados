@@ -64,6 +64,7 @@ create table public.chamados (
   avaliacao_nota smallint check (avaliacao_nota between 1 and 5),
   avaliacao_comentario text check (char_length(avaliacao_comentario) <= 500),
   avaliado_em timestamptz,
+  registrado_depois boolean not null default false,  -- atividade lançada depois de feita (aparece listrada)
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now()
 );
@@ -84,6 +85,7 @@ create table public.chamado_sessoes (
   chamado_id bigint not null references public.chamados(id) on delete cascade,
   inicio timestamptz not null,
   fim timestamptz,
+  manual boolean not null default false,             -- trecho informado à mão, não cronometrado
   check (fim is null or fim >= inicio)
 );
 
@@ -597,6 +599,30 @@ begin
   return novo;
 end $$;
 
+-- O administrador lança uma atividade que já fez (fica listrada e marcada como editada manualmente)
+create or replace function public.registrar_atividade_feita(
+  p_descricao text, p_tipo text, p_inicio timestamptz, p_fim timestamptz,
+  p_tipo_outro text default null, p_importancia text default 'media'
+) returns bigint language plpgsql security definer set search_path = ''
+as $
+declare eu public.perfis; v_min int; novo bigint;
+begin
+  if not public.is_admin() then raise exception 'Apenas o administrador registra atividades.'; end if;
+  select * into eu from public.perfis where id = auth.uid();
+  if nullif(btrim(p_descricao), '') is null then raise exception 'Escreva o que foi feito.'; end if;
+  if p_inicio is null or p_fim is null or p_fim <= p_inicio then raise exception 'O horário de fim precisa ser depois do início.'; end if;
+  if p_fim > now() + interval '5 minutes' then raise exception 'Só dá para registrar atividades que já aconteceram.'; end if;
+  if p_fim - p_inicio > interval '12 hours' then raise exception 'Uma atividade pode ter no máximo 12 horas.'; end if;
+  v_min := greatest(1, ceil(extract(epoch from p_fim - p_inicio) / 60))::int;
+  insert into public.chamados (nome, cargo, criado_por, importancia, tipo, tipo_outro, observacoes, agendado_para, duracao_min,
+                               status, iniciado_em, concluido_em, trabalhado_min, registrado_depois)
+  values (eu.nome, eu.cargo, eu.id, coalesce(p_importancia, 'media'), p_tipo, nullif(btrim(p_tipo_outro), ''), btrim(p_descricao),
+          p_inicio, least(600, greatest(5, v_min)), 'concluido', p_inicio, p_fim, v_min, true)
+  returning id into novo;
+  insert into public.chamado_sessoes (chamado_id, inicio, fim, manual) values (novo, p_inicio, p_fim, true);
+  return novo;
+end $;
+
 -- Notificações: o aparelho se inscreve / sai
 create or replace function public.salvar_inscricao(p_endpoint text, p_p256dh text, p_auth text, p_aparelho text default null)
 returns void language plpgsql security definer set search_path = ''
@@ -647,6 +673,13 @@ create or replace function public.registrar_evento_chamado() returns trigger lan
 as $$
 declare quem text := coalesce((select nome from public.perfis where id = auth.uid()), 'sistema');
 begin
+  if tg_op = 'INSERT' and new.registrado_depois then
+    insert into public.chamado_eventos (chamado_id, acao, detalhe, feito_por)
+    values (new.id, 'manual', 'Inserida depois: atividade feita em ' || to_char(new.iniciado_em at time zone 'America/Sao_Paulo', 'DD/MM/YYYY') || ' das '
+            || to_char(new.iniciado_em at time zone 'America/Sao_Paulo', 'HH24:MI') || ' às ' || to_char(new.concluido_em at time zone 'America/Sao_Paulo', 'HH24:MI')
+            || ' (' || public.texto_duracao(new.trabalhado_min) || '), lançada em ' || to_char(now() at time zone 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI'), quem);
+    return new;
+  end if;
   if tg_op = 'INSERT' then
     insert into public.chamado_eventos (chamado_id, acao, detalhe, feito_por)
     values (new.id, 'aberto', case when new.agendado_para is null then 'Entrou na fila' else 'Agendado para ' || to_char(new.agendado_para at time zone 'America/Sao_Paulo','DD/MM/YYYY HH24:MI') end,
@@ -746,7 +779,7 @@ create trigger chamados_fim_repeticao after update of repeticao_ate on public.ch
 -- Avisos: novo chamado (para o administrador) e devolutiva (para quem pediu)
 create or replace function public.avisar_novo_chamado() returns trigger language plpgsql security definer set search_path = ''
 as $$ begin perform public.disparar_aviso('novo', new.id); return null; end $$;
-create trigger chamados_avisar after insert on public.chamados for each row when (new.origem_id is null) execute function public.avisar_novo_chamado();
+create trigger chamados_avisar after insert on public.chamados for each row when (new.origem_id is null and not new.registrado_depois) execute function public.avisar_novo_chamado();
 
 create or replace function public.registrar_devolutiva() returns trigger language plpgsql security definer set search_path = ''
 as $$
@@ -852,7 +885,7 @@ grant execute on function
   public.cancelar_chamado(bigint,text,text), public.avaliar_chamado(bigint,smallint,text),
   public.sugerir_mudanca(bigint,timestamptz,text,smallint,text), public.sugerir_lote(jsonb,text),
   public.decidir_sugestao(bigint,boolean,text), public.decidir_lote(uuid,boolean,text),
-  public.registrar_anexo(text,text,text,int), public.salvar_inscricao(text,text,text,text), public.remover_inscricao(text)
+  public.registrar_anexo(text,text,text,int), public.registrar_atividade_feita(text,text,timestamptz,timestamptz,text,text), public.salvar_inscricao(text,text,text,text), public.remover_inscricao(text)
 to authenticated;
 grant execute on function public.existe_admin() to anon, authenticated;   -- a tela de login usa no primeiro acesso
 

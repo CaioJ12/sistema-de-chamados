@@ -31,6 +31,8 @@ O expediente configurado é de segunda a sexta, das 07:30 às 17:08, com almoço
 
 A aba Histórico mostra o oposto da agenda: em vez do que estava previsto, mostra o que aconteceu. Cada bloco colorido é um trecho real de trabalho, de quando alguém clicou em Iniciar ou Retomar até Pausar ou Finalizar. Duas tarefas feitas ao mesmo tempo aparecem lado a lado, e o topo mostra as horas trabalhadas na semana e a média das avaliações.
 
+Nem tudo o que se faz num dia vira chamado. Pelo botão "＋ Atividade feita", a administradora lança depois algo que já fez, como "Limpei o escritório, das 16:10 às 16:55". Essa atividade aparece listrada na agenda e no histórico, para não se confundir com o tempo cronometrado, e o histórico do chamado ganha a tag "Editado manualmente" com o dia e a hora do lançamento. O banco só aceita lançamentos no passado, com no máximo 12 horas, e eles não disparam aviso de chamado novo.
+
 ## Como é feito
 
 Não há framework nem etapa de build. O site é HTML, CSS e JavaScript puro, dividido por assunto:

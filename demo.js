@@ -98,6 +98,26 @@
     observacoes: "Ligar para cliente sobre orçamento antigo", agendado_para: iso(quando(2, 16, 0)), status: "cancelado", iniciado_em: null, concluido_em: null,
     trabalhado_min: 0, devolutiva: null, avaliacao_nota: null, cancelado_motivo: "ja_resolvido", cancelado_detalhe: "O cliente respondeu por e-mail.",
     cancelado_por: "Carla Mendes", cancelado_em: iso(agoraMs - 5 * 3600e3) });
+  // uma atividade lançada depois de feita ("editada manualmente"): fica listrada na agenda
+  function lancarManual(descricao, tipo, tipoOutro, a, b, quem = "Ana Ribeiro") {
+    const id = seq++, min = Math.max(1, Math.round((b - a) / 60000)), lancada = new Date(Math.min(Date.now(), b.getTime() + 2 * 3600e3));
+    DB.chamados.push({ ...DB.chamados[0], id, nome: quem, cargo: "Financeiro", criado_por: "u-ana", tipo, tipo_outro: tipoOutro, importancia: "media",
+      observacoes: descricao, agendado_para: iso(a), duracao_min: Math.min(600, Math.max(5, min)), status: "concluido", iniciado_em: iso(a), concluido_em: iso(b),
+      trabalhado_min: min, registrado_depois: true, devolutiva: null, avaliacao_nota: null, avaliacao_comentario: null, auto_agendado: false,
+      repeticao: "nenhuma", criado_em: iso(lancada), atualizado_em: iso(lancada) });
+    DB.chamado_sessoes.push({ id: seqSes++, chamado_id: id, inicio: iso(a), fim: iso(b), manual: true });
+    const hm = (x) => x.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+    evento(id, "manual", `Inserida depois: atividade feita em ${a.toLocaleDateString("pt-BR")} das ${hm(a)} às ${hm(b)} (${min} min), lançada em ${lancada.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}`, quem, lancada);
+    return id;
+  }
+  {
+    // início do dia útil mais recente que já passou das 07:55 (de preferência nesta semana, para aparecer na agenda)
+    let dia = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+    if (new Date(dia.getFullYear(), dia.getMonth(), dia.getDate(), 7, 55) > agora()) dia.setDate(dia.getDate() - 1);
+    while (!ehDiaUtil(dia)) dia.setDate(dia.getDate() - 1);
+    lancarManual("Limpei e organizei o escritório", "outros", "Limpeza", noDia(dia, 7 * 60 + 30), noDia(dia, 7 * 60 + 55));
+  }
+
   // a Gerência propôs reorganizar dois chamados futuros
   const futuros = DB.chamados.filter((c) => c.status === "aberto" && c.agendado_para && new Date(c.agendado_para) > agora()).slice(-2);
   const lote = "lote-demo";
@@ -325,6 +345,15 @@
       const id = +p.p_caminho.split("/")[0];
       DB.chamado_anexos.push({ id: seq++, chamado_id: id, caminho: p.p_caminho, nome: p.p_nome, tipo: p.p_tipo, tamanho: p.p_tamanho, enviado_por: eu().nome, criado_em: iso(agora()) });
       evento(id, "anexo", "Anexou " + p.p_nome, eu().nome);
+    },
+    registrar_atividade_feita(p) {
+      if (!ehAdm()) throw new Error("Apenas o administrador registra atividades.");
+      const a = new Date(p.p_inicio), b = new Date(p.p_fim);
+      if (!(p.p_descricao || "").trim()) throw new Error("Escreva o que foi feito.");
+      if (b <= a) throw new Error("O horário de fim precisa ser depois do início.");
+      if (b > new Date(Date.now() + 5 * 60000)) throw new Error("Só dá para registrar atividades que já aconteceram.");
+      if (b - a > 12 * 3600e3) throw new Error("Uma atividade pode ter no máximo 12 horas.");
+      return lancarManual(p.p_descricao.trim(), p.p_tipo, p.p_tipo_outro || null, a, b, eu().nome);
     },
     salvar_inscricao: () => null,
     remover_inscricao: () => null,

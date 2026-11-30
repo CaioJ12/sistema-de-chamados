@@ -356,7 +356,7 @@ function linha(c, mostrarQuem = true) {
     <span class="tag" style="--c:${t.cor}"><span aria-hidden="true">${t.icone}</span><span>${esc(tipoNome(c))}</span></span>
     <span class="body">
       <span class="title" style="display:block"><span class="id num">#${c.id}</span>${esc(titulo)}</span>
-      <span class="by" style="display:block"><span class="mob-imp" style="vertical-align:-2px;margin-right:6px">${meter(c.importancia)}</span>${mostrarQuem ? esc(c.nome) + (c.cargo ? ", " + esc(c.cargo) : "") : "Aberto " + CH.fmtCurto(c.criado_em)}${statusPill}${rep}${c.avaliacao_nota ? `<span class="pill" style="--c:#c98a00" title="Avaliação de quem pediu">★ ${c.avaliacao_nota}</span>` : ""}</span>
+      <span class="by" style="display:block"><span class="mob-imp" style="vertical-align:-2px;margin-right:6px">${meter(c.importancia)}</span>${mostrarQuem ? esc(c.nome) + (c.cargo ? ", " + esc(c.cargo) : "") : "Aberto " + CH.fmtCurto(c.criado_em)}${statusPill}${rep}${c.avaliacao_nota ? `<span class="pill" style="--c:#c98a00" title="Avaliação de quem pediu">★ ${c.avaliacao_nota}</span>` : ""}${c.registrado_depois ? `<span class="pill tag-manual" title="Atividade lançada depois de feita">✎ Inserida depois</span>` : ""}</span>
     </span>
     <span class="imp">${meter(c.importancia)}${i.nome}</span>
     <span class="due num">${quando}<small>aberto ${CH.fmtCurto(c.criado_em)}</small></span>
@@ -505,7 +505,7 @@ async function gerarHistorico(dias, fmt) {
     "Agendado para": c.agendado_para ? CH.fmt(c.agendado_para) : "Fila", "Repete": CH.repeticaoTexto(c),
     "Iniciado em": c.iniciado_em ? CH.fmt(c.iniciado_em) : "", "Finalizado em": c.concluido_em ? CH.fmt(c.concluido_em) : "",
     "Tempo gasto": tempo(c), "Observações": c.observacoes || "", "Anotação": c.nota_admin || "",
-    "Devolutiva": c.devolutiva || "", "Avaliação": c.avaliacao_nota ? `${c.avaliacao_nota}/5` : "", "Comentário da avaliação": c.avaliacao_comentario || "",
+    "Devolutiva": c.devolutiva || "", "Registro": c.registrado_depois ? "Inserida depois (editado manualmente)" : "", "Avaliação": c.avaliacao_nota ? `${c.avaliacao_nota}/5` : "", "Comentário da avaliação": c.avaliacao_comentario || "",
   }));
   const concl = ch.filter((c) => c.status === "concluido").length;
   const resumo = `${ch.length} chamados, ${concl} concluídos, ${ch.filter(ativo).length} em aberto`;
@@ -519,7 +519,7 @@ async function gerarHistorico(dias, fmt) {
     ws["!cols"] = [6, 17, 20, 16, 14, 11, 13, 17, 18, 17, 17, 12, 50, 40].map((w) => ({ wch: w }));
     ws["!autofilter"] = { ref: ws["!ref"] };
     XLSX.utils.book_append_sheet(wb, ws, "Chamados");
-    const nomesEv = { iniciado: "Iniciado", finalizado: "Finalizado", aberto: "Aberto", status: "Status", agenda: "Agenda", importancia: "Importância", nota: "Anotação", recorrencia: "Repetição", sugestao: "Sugestão", pausado: "Pausado", cancelado: "Cancelamento", devolutiva: "Devolutiva", avaliacao: "Avaliação" };
+    const nomesEv = { iniciado: "Iniciado", finalizado: "Finalizado", aberto: "Aberto", status: "Status", agenda: "Agenda", importancia: "Importância", nota: "Anotação", recorrencia: "Repetição", sugestao: "Sugestão", pausado: "Pausado", cancelado: "Cancelamento", devolutiva: "Devolutiva", avaliacao: "Avaliação", manual: "✎ Editado manualmente", anexo: "Anexo" };
     const ws2 = XLSX.utils.json_to_sheet(ev.map((e) => ({ "Data e hora": CH.fmt(e.criado_em), "Chamado": e.chamado_id, "Atividade": nomesEv[e.acao] || e.acao, "Detalhe": e.detalhe || "", "Por": e.feito_por || "" })));
     ws2["!cols"] = [17, 9, 13, 50, 20].map((w) => ({ wch: w }));
     XLSX.utils.book_append_sheet(wb, ws2, "Atividades");
@@ -551,7 +551,7 @@ async function gerarHistorico(dias, fmt) {
       startY: 28, head: [cols],
       body: ch.map((c) => [c.id, CH.fmt(c.criado_em), c.nome + (c.cargo ? "\n" + c.cargo : ""), tipoNome(c), CH.importancia[c.importancia].nome, CH.status[c.status].nome,
         c.agendado_para ? CH.fmt(c.agendado_para) : "Fila", c.iniciado_em ? CH.fmt(c.iniciado_em) : "", c.concluido_em ? CH.fmt(c.concluido_em) : "", tempo(c),
-        (c.observacoes || "").slice(0, 300) + (c.nota_admin ? "\nAnotação: " + c.nota_admin.slice(0, 200) : "") + (c.avaliacao_nota ? `\nAvaliação: ${c.avaliacao_nota}/5${c.avaliacao_comentario ? " " + c.avaliacao_comentario.slice(0, 150) : ""}` : "")]),
+        (c.observacoes || "").slice(0, 300) + (c.nota_admin ? "\nAnotação: " + c.nota_admin.slice(0, 200) : "") + (c.registrado_depois ? "\n[Inserida depois]" : "") + (c.avaliacao_nota ? `\nAvaliação: ${c.avaliacao_nota}/5${c.avaliacao_comentario ? " " + c.avaliacao_comentario.slice(0, 150) : ""}` : "")]),
       styles: { font: "helvetica", fontSize: 7.5, cellPadding: 1.8, valign: "middle", textColor: [21, 24, 30], lineColor: [217, 221, 227], lineWidth: 0.1 },
       headStyles: { fillColor: [21, 24, 30], textColor: 255, fontStyle: "bold" },
       alternateRowStyles: { fillColor: [246, 247, 248] },
@@ -604,6 +604,7 @@ async function abrirFicha(c, admin) {
         <dt>Status</dt><dd>${CH.status[c.status].nome}</dd>
         <dt>Quando</dt><dd class="num">${c.agendado_para ? CH.fmt(c.agendado_para) : "Na fila"}</dd>
         ${c.repeticao !== "nenhuma" ? `<dt>Repete</dt><dd>${esc(CH.repeticaoTexto(c))}</dd>` : ""}
+        ${c.registrado_depois ? `<dt>Registro</dt><dd><span class="pill tag-manual" style="margin:0">✎ Editado manualmente</span><br><small style="color:var(--muted)">Atividade lançada depois, em ${CH.fmt(c.criado_em)}</small></dd>` : ""}
         ${c.devolutiva ? `<dt>Devolutiva</dt><dd>${esc(c.devolutiva)}</dd>` : ""}
         ${c.avaliacao_nota ? `<dt>Avaliação</dt><dd><span class="stars-ro" aria-label="${c.avaliacao_nota} de 5">${CH.estrelas(c.avaliacao_nota)}</span>${c.avaliacao_comentario ? `<br>“${esc(c.avaliacao_comentario)}”` : ""}</dd>` : ""}
         ${c.status === "cancelado" && c.cancelado_motivo ? `<dt>Cancelado</dt><dd>${{ ja_resolvido: "Já resolvido", obsoleto: "Obsoleto", outro: "Outro" }[c.cancelado_motivo]}${c.cancelado_detalhe ? ": " + esc(c.cancelado_detalhe) : ""}<br><small style="color:var(--muted)">por ${esc(c.cancelado_por || "")} em ${CH.fmt(c.cancelado_em)}</small></dd>` : ""}
@@ -711,8 +712,10 @@ async function abrirFicha(c, admin) {
     return `<li style="--c:${CH.tipo[c.tipo].cor}"><div><b class="num">${CH.fmt(a)} – ${b ? (mesmo ? hora(b) : CH.fmt(b)) : "agora"}</b>
       <small class="num">${duracao((b || new Date()) - a)}${b ? "" : ", em andamento"}</small></div></li>`;
   }).join("") || "<li><div>Ainda não foi iniciado.</div></li>";
-  const cores = { iniciado: "#7a3fe0", finalizado: "#1f9d55", aberto: "#2563eb", status: "#7a3fe0", agenda: "#0b87b0", importancia: "#ea6a0c", nota: "#566170", recorrencia: "#0f9488", sugestao: "#e0a100", pausado: "#c98a00", cancelado: "#d92d20", devolutiva: "#1f9d55", avaliacao: "#c98a00" };
-  const nomes = { iniciado: "Iniciado", finalizado: "Finalizado", aberto: "Aberto", status: "Status", agenda: "Agenda", importancia: "Importância", nota: "Anotação", recorrencia: "Repetição" };
+  const cores = { iniciado: "#7a3fe0", finalizado: "#1f9d55", aberto: "#2563eb", status: "#7a3fe0", agenda: "#0b87b0", importancia: "#ea6a0c", nota: "#566170", recorrencia: "#0f9488", sugestao: "#e0a100", pausado: "#c98a00", cancelado: "#d92d20", devolutiva: "#1f9d55", avaliacao: "#c98a00", manual: "#566170", anexo: "#2563eb" };
+  const nomes = { iniciado: "Iniciado", finalizado: "Finalizado", aberto: "Aberto", status: "Status", agenda: "Agenda", importancia: "Importância", nota: "Anotação", recorrencia: "Repetição",
+    sugestao: "Sugestão", pausado: "Pausado", cancelado: "Cancelamento", devolutiva: "Devolutiva", avaliacao: "Avaliação", anexo: "Anexo",
+    manual: '<span class="pill tag-manual" style="margin:0 2px 0 0">✎ Editado manualmente</span>' };
   const traduzDet = (s) => String(s || "").replace(/em_andamento/g, "em andamento").replace(/concluido/g, "concluído").replace(/\bmedia\b/g, "média");
   if ($("tl")) $("tl").innerHTML = (ev || []).map((e) =>
     `<li style="--c:${cores[e.acao] || "#15181e"}"><div><b>${nomes[e.acao] || esc(e.acao)}:</b> ${esc(traduzDet(e.detalhe))}<small class="num">${CH.fmt(e.criado_em)}, por ${esc(e.feito_por || "sistema")}</small></div></li>`).join("") || "<li><div>Sem registros.</div></li>";

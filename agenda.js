@@ -87,6 +87,7 @@ function viewAgenda() {
       <div class="when mini" role="group" aria-label="Visualização">
         <button type="button" data-m="dia">Dia</button><button type="button" data-m="semana">Semana</button>
       </div>
+      <button class="btn quiet sm" id="agManual" title="Lançar algo que você já fez">＋ Atividade feita</button>
       <button class="btn quiet sm" id="agFeriados">Feriados e folgas</button>
       <button class="btn sm" id="agOrganizar">Organizar por relevância</button>
     </div>
@@ -102,6 +103,7 @@ function viewAgenda() {
   document.querySelector(".when.mini").onclick = (e) => { const b = e.target.closest("button"); if (b) { AG.modo = b.dataset.m; AG.escolhido = true; renderAgenda(); } };
   $("agOrganizar").onclick = organizar;
   if (ehAdmin()) $("agFeriados").onclick = abrirFeriados; else $("agFeriados").remove();
+  if (ehAdmin()) $("agManual").onclick = () => abrirAtividadeFeita(); else $("agManual").remove();
   if (!ehAdmin()) { $("agOrganizar").textContent = "Reorganizar agenda"; $("agOrganizar").onclick = () => { if (!S.sobre) iniciarRascunho(); }; }
   if (AG.modo === "dia" && !ehUtil(AG.ref)) moverRef(1);
   renderAgenda();
@@ -132,7 +134,7 @@ function renderAgenda() {
     }
     const partes = [];
     for (const it of itens) {
-      const sg = segMin(it.ini, it.c.duracao_min || 30);
+      const sg = it.c.registrado_depois ? [[it.ini, it.ini + (it.c.trabalhado_min || it.c.duracao_min || 30)]] : segMin(it.ini, it.c.duracao_min || 30);
       sg.forEach(([a, b], k) => partes.push({ ...it, inicio: it.ini, termino: sg[sg.length - 1][1], ini: a, fim: b, dur: b - a, parte: k, partes: sg.length }));
     }
     itens.length = 0; itens.push(...partes);
@@ -193,7 +195,7 @@ function bloco(it, y) {
   const c = it.c, t = CH.tipo[c.tipo], top = Math.max(0, y(it.ini)), h = Math.max(22, it.dur * PPM - 2);
   const atras = !it.proj && c.status === "aberto" && atrasado(c);
   const cls = ["blk", it.proj ? "proj" : "", c.status === "concluido" ? "done" : "", c.status === "em_andamento" ? "run" : "",
-    c.importancia === "urgente" && ativo(c) ? "urg" : "", atras ? "late" : "", h < 40 ? "tiny" : "", !it.proj && S.sobre?.alterados.has(c.id) ? "changed" : ""].join(" ");
+    c.importancia === "urgente" && ativo(c) ? "urg" : "", atras ? "late" : "", h < 40 ? "tiny" : "", !it.proj && S.sobre?.alterados.has(c.id) ? "changed" : "", c.registrado_depois ? "manual" : ""].join(" ");
   const titulo = c.observacoes ? c.observacoes.split("\n")[0] : tipoNome(c);
   const w = 100 / (it.lanes || 1);
   return `<div class="${cls}" data-id="${c.id}" ${it.proj ? "" : 'tabindex="0"'} role="button"
@@ -502,4 +504,56 @@ function abrirFeriados() {
     if (error) return toast("Não removeu: " + error.message);
     toast("Removido"); await carregarFeriados(); renderAgenda(); abrirFeriados();
   }));
+}
+
+/* ---------- atividade feita, lançada depois (só admin) ---------- */
+function abrirAtividadeFeita(dia) {
+  const d = dia || new Date();
+  const hoje = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  $("sheetRoot").innerHTML = `
+  <div class="scrim" id="scrim"></div>
+  <aside class="sheet" role="dialog" aria-modal="true" aria-labelledby="amT">
+    <div class="sheet-head"><div class="band band-manual" style="--c:var(--ink)"><small>Fica listrada na agenda e marcada como editada manualmente</small><h2 id="amT">Registrar atividade feita</h2></div>
+      <button class="x" id="shX" aria-label="Fechar">✕</button></div>
+    <form class="sheet-body" id="fAm" novalidate>
+      <p style="color:var(--muted);margin:0 0 16px">Use para lançar algo que você fez e que não estava na agenda, por exemplo “Limpei o escritório”. O horário conta como tempo real trabalhado.</p>
+      <label class="field"><span>O que foi feito</span><input class="input" id="amDesc" maxlength="300" placeholder="Ex.: Limpei o escritório" /></label>
+      <div class="row2">
+        <label class="field"><span>Tipo</span><select class="input" id="amTipo">${Object.entries(CH.tipo).map(([k, t]) => `<option value="${k}" ${k === "outros" ? "selected" : ""}>${t.icone} ${t.nome}</option>`).join("")}</select></label>
+        <label class="field" id="amOutroBox"><span>Qual?</span><input class="input" id="amOutro" maxlength="80" placeholder="Ex.: Limpeza" /></label>
+      </div>
+      <div class="row2">
+        <label class="field"><span>Dia</span><input class="input" type="date" id="amDia" value="${hoje}" max="${chaveDia(new Date())}" /></label>
+        <div class="row2" style="gap:8px">
+          <label class="field"><span>Início</span><input class="input" type="time" id="amIni" /></label>
+          <label class="field"><span>Fim</span><input class="input" type="time" id="amFim" /></label>
+        </div>
+      </div>
+      <button class="btn full" id="amOk">Registrar</button>
+      <div id="amMsg" role="alert"></div>
+    </form>
+  </aside>`;
+  $("scrim").onclick = fecharFicha; $("shX").onclick = fecharFicha; $("amDesc").focus();
+  $("amTipo").onchange = () => $("amOutroBox").classList.toggle("hidden", $("amTipo").value !== "outros");
+  $("fAm").onsubmit = async (e) => {
+    e.preventDefault();
+    const erro = (t) => ($("amMsg").innerHTML = `<div class="alert err">${esc(t)}</div>`);
+    const desc = $("amDesc").value.trim(), dia = $("amDia").value, ini = $("amIni").value, fim = $("amFim").value;
+    if (!desc) return erro("Escreva o que foi feito.");
+    if (!dia || !ini || !fim) return erro("Preencha o dia, o início e o fim.");
+    const a = new Date(`${dia}T${ini}`), b = new Date(`${dia}T${fim}`);
+    if (b <= a) return erro("O horário de fim precisa ser depois do início.");
+    if (b > new Date(Date.now() + 5 * 60000)) return erro("Só dá para registrar atividades que já aconteceram.");
+    $("amOk").disabled = true;
+    const { error } = await sb.rpc("registrar_atividade_feita", {
+      p_descricao: desc, p_tipo: $("amTipo").value, p_tipo_outro: $("amTipo").value === "outros" ? $("amOutro").value.trim() || null : null,
+      p_inicio: a.toISOString(), p_fim: b.toISOString(),
+    });
+    $("amOk").disabled = false;
+    if (error) return erro(error.message);
+    fecharFicha();
+    toast(`Registrado: ${ini}–${fim}, marcado como inserido depois`);
+    AG.ref = a;
+    await carregarPainel();
+  };
 }
