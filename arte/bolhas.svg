@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+<defs>
+  <filter id="aq" filterUnits="userSpaceOnUse" x="0" y="0" width="640" height="640" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="3" seed="4" stitchTiles="stitch" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="9" xChannelSelector="R" yChannelSelector="G" result="d"/>
+    <feMorphology in="d" operator="erode" radius="2" result="er"/>
+    <feComposite in="d" in2="er" operator="out" result="borda"/>
+    <feGaussianBlur in="borda" stdDeviation="0.8" result="bb"/>
+    <feGaussianBlur in="d" stdDeviation="0.6" result="miolo"/>
+    <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="5" stitchTiles="stitch" result="m0"/>
+    <feColorMatrix in="m0" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1.9 -0.3" result="m"/>
+    <feComposite in="miolo" in2="m" operator="in" result="mancha"/>
+    <feMerge><feMergeNode in="mancha"/><feMergeNode in="bb"/><feMergeNode in="bb"/></feMerge>
+  </filter>
+  <filter id="papel" filterUnits="userSpaceOnUse" x="0" y="0" width="640" height="640">
+    <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="11" stitchTiles="stitch"/>
+    <feColorMatrix values="0 0 0 0 0.45  0 0 0 0 0.4  0 0 0 0 0.35  0 0 0 0.09 0"/>
+  </filter>
+  <filter id="nuvem" filterUnits="userSpaceOnUse" x="0" y="0" width="640" height="640">
+    <feTurbulence type="fractalNoise" baseFrequency="0.012" numOctaves="4" seed="7" stitchTiles="stitch" result="n"/>
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="40" xChannelSelector="R" yChannelSelector="G" result="d"/>
+    <feGaussianBlur in="d" stdDeviation="6"/>
+  </filter></defs>
+<g filter="url(#nuvem)"><circle cx="153.8" cy="176.8" r="168.1" fill="#7fcde3" opacity=".10"/><circle cx="793.8" cy="176.8" r="168.1" fill="#7fcde3" opacity=".10"/><circle cx="48" cy="-182.3" r="207.7" fill="#b9a6ee" opacity=".10"/><circle cx="48" cy="457.7" r="207.7" fill="#b9a6ee" opacity=".10"/><circle cx="688" cy="-182.3" r="207.7" fill="#b9a6ee" opacity=".10"/><circle cx="688" cy="457.7" r="207.7" fill="#b9a6ee" opacity=".10"/><circle cx="54.5" cy="459.3" r="148.3" fill="#f5a9c8" opacity=".10"/><circle cx="694.5" cy="459.3" r="148.3" fill="#f5a9c8" opacity=".10"/></g>
+<g filter="url(#aq)">
+  <g>
+    <circle cx="504.1" cy="173.1" r="19.9" fill="#7fcde3" opacity=".16"/>
+    <circle cx="504.1" cy="173.1" r="19.9" fill="none" stroke="#7fcde3" stroke-width="3.1" opacity=".7"/>
+    <path d="M491.8 180.1 A14.3 14.3 0 0 0 508.1 186.7" fill="none" stroke="#b9a6ee" stroke-width="2.4" opacity=".55"/>
+    <ellipse cx="497.2" cy="165.1" rx="4.4" ry="2.4" transform="rotate(-35 497.2 165.1)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="227.3" cy="331.7" r="27.6" fill="#b9a6ee" opacity=".16"/>
+    <circle cx="227.3" cy="331.7" r="27.6" fill="none" stroke="#b9a6ee" stroke-width="3.5" opacity=".7"/>
+    <path d="M210.2 341.4 A19.9 19.9 0 0 0 232.8 350.5" fill="none" stroke="#f5a9c8" stroke-width="2.8" opacity=".55"/>
+    <ellipse cx="217.6" cy="320.7" rx="6.1" ry="3.3" transform="rotate(-35 217.6 320.7)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="255.5" cy="81.2" r="50.7" fill="#f5a9c8" opacity=".16"/>
+    <circle cx="255.5" cy="81.2" r="50.7" fill="none" stroke="#f5a9c8" stroke-width="4.8" opacity=".7"/>
+    <path d="M224.1 98.9 A36.5 36.5 0 0 0 265.7 115.7" fill="none" stroke="#93dcc9" stroke-width="3.8" opacity=".55"/>
+    <ellipse cx="237.8" cy="60.9" rx="11.2" ry="6.1" transform="rotate(-35 237.8 60.9)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="494.6" cy="23" r="56.6" fill="#93dcc9" opacity=".16"/>
+    <circle cx="494.6" cy="23" r="56.6" fill="none" stroke="#93dcc9" stroke-width="5.1" opacity=".7"/>
+    <path d="M459.6 42.8 A40.7 40.7 0 0 0 506 61.5" fill="none" stroke="#7fcde3" stroke-width="4.1" opacity=".55"/>
+    <ellipse cx="474.8" cy="0.4" rx="12.4" ry="6.8" transform="rotate(-35 474.8 0.4)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="494.6" cy="663" r="56.6" fill="#93dcc9" opacity=".16"/>
+    <circle cx="494.6" cy="663" r="56.6" fill="none" stroke="#93dcc9" stroke-width="5.1" opacity=".7"/>
+    <path d="M459.6 682.8 A40.7 40.7 0 0 0 506 701.5" fill="none" stroke="#7fcde3" stroke-width="4.1" opacity=".55"/>
+    <ellipse cx="474.8" cy="640.4" rx="12.4" ry="6.8" transform="rotate(-35 474.8 640.4)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="80.2" cy="368.7" r="24.4" fill="#7fcde3" opacity=".16"/>
+    <circle cx="80.2" cy="368.7" r="24.4" fill="none" stroke="#7fcde3" stroke-width="3.4" opacity=".7"/>
+    <path d="M65.1 377.3 A17.6 17.6 0 0 0 85.1 385.3" fill="none" stroke="#b9a6ee" stroke-width="2.6" opacity=".55"/>
+    <ellipse cx="71.7" cy="359" rx="5.4" ry="2.9" transform="rotate(-35 71.7 359)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="231.3" cy="591.4" r="14.6" fill="#b9a6ee" opacity=".16"/>
+    <circle cx="231.3" cy="591.4" r="14.6" fill="none" stroke="#b9a6ee" stroke-width="2.8" opacity=".7"/>
+    <path d="M222.3 596.5 A10.5 10.5 0 0 0 234.3 601.3" fill="none" stroke="#f5a9c8" stroke-width="2.2" opacity=".55"/>
+    <ellipse cx="226.2" cy="585.5" rx="3.2" ry="1.7" transform="rotate(-35 226.2 585.5)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="231.9" cy="496.3" r="14.5" fill="#f5a9c8" opacity=".16"/>
+    <circle cx="231.9" cy="496.3" r="14.5" fill="none" stroke="#f5a9c8" stroke-width="2.8" opacity=".7"/>
+    <path d="M222.9 501.4 A10.5 10.5 0 0 0 234.8 506.2" fill="none" stroke="#93dcc9" stroke-width="2.2" opacity=".55"/>
+    <ellipse cx="226.8" cy="490.5" rx="3.2" ry="1.7" transform="rotate(-35 226.8 490.5)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="137.2" cy="550.1" r="14.3" fill="#93dcc9" opacity=".16"/>
+    <circle cx="137.2" cy="550.1" r="14.3" fill="none" stroke="#93dcc9" stroke-width="2.8" opacity=".7"/>
+    <path d="M128.3 555.1 A10.3 10.3 0 0 0 140 559.8" fill="none" stroke="#7fcde3" stroke-width="2.1" opacity=".55"/>
+    <ellipse cx="132.2" cy="544.4" rx="3.1" ry="1.7" transform="rotate(-35 132.2 544.4)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="-39.7" cy="464.3" r="58.3" fill="#7fcde3" opacity=".16"/>
+    <circle cx="-39.7" cy="464.3" r="58.3" fill="none" stroke="#7fcde3" stroke-width="5.2" opacity=".7"/>
+    <path d="M-75.8 484.7 A41.9 41.9 0 0 0 -28.1 503.9" fill="none" stroke="#b9a6ee" stroke-width="4.1" opacity=".55"/>
+    <ellipse cx="-60.1" cy="441" rx="12.8" ry="7" transform="rotate(-35 -60.1 441)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="600.3" cy="464.3" r="58.3" fill="#7fcde3" opacity=".16"/>
+    <circle cx="600.3" cy="464.3" r="58.3" fill="none" stroke="#7fcde3" stroke-width="5.2" opacity=".7"/>
+    <path d="M564.2 484.7 A41.9 41.9 0 0 0 611.9 503.9" fill="none" stroke="#b9a6ee" stroke-width="4.1" opacity=".55"/>
+    <ellipse cx="579.9" cy="441" rx="12.8" ry="7" transform="rotate(-35 579.9 441)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="295.7" cy="379.8" r="17.5" fill="#b9a6ee" opacity=".16"/>
+    <circle cx="295.7" cy="379.8" r="17.5" fill="none" stroke="#b9a6ee" stroke-width="3" opacity=".7"/>
+    <path d="M284.9 385.9 A12.6 12.6 0 0 0 299.2 391.7" fill="none" stroke="#f5a9c8" stroke-width="2.3" opacity=".55"/>
+    <ellipse cx="289.6" cy="372.7" rx="3.9" ry="2.1" transform="rotate(-35 289.6 372.7)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="87.9" cy="22.8" r="59" fill="#f5a9c8" opacity=".16"/>
+    <circle cx="87.9" cy="22.8" r="59" fill="none" stroke="#f5a9c8" stroke-width="5.3" opacity=".7"/>
+    <path d="M51.3 43.4 A42.5 42.5 0 0 0 99.7 62.9" fill="none" stroke="#93dcc9" stroke-width="4.2" opacity=".55"/>
+    <ellipse cx="67.2" cy="-0.8" rx="13" ry="7.1" transform="rotate(-35 67.2 -0.8)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="87.9" cy="662.8" r="59" fill="#f5a9c8" opacity=".16"/>
+    <circle cx="87.9" cy="662.8" r="59" fill="none" stroke="#f5a9c8" stroke-width="5.3" opacity=".7"/>
+    <path d="M51.3 683.4 A42.5 42.5 0 0 0 99.7 702.9" fill="none" stroke="#93dcc9" stroke-width="4.2" opacity=".55"/>
+    <ellipse cx="67.2" cy="639.2" rx="13" ry="7.1" transform="rotate(-35 67.2 639.2)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="-3.3" cy="91.5" r="23.1" fill="#93dcc9" opacity=".16"/>
+    <circle cx="-3.3" cy="91.5" r="23.1" fill="none" stroke="#93dcc9" stroke-width="3.3" opacity=".7"/>
+    <path d="M-17.6 99.6 A16.6 16.6 0 0 0 1.3 107.2" fill="none" stroke="#7fcde3" stroke-width="2.6" opacity=".55"/>
+    <ellipse cx="-11.4" cy="82.2" rx="5.1" ry="2.8" transform="rotate(-35 -11.4 82.2)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="636.7" cy="91.5" r="23.1" fill="#93dcc9" opacity=".16"/>
+    <circle cx="636.7" cy="91.5" r="23.1" fill="none" stroke="#93dcc9" stroke-width="3.3" opacity=".7"/>
+    <path d="M622.4 99.6 A16.6 16.6 0 0 0 641.3 107.2" fill="none" stroke="#7fcde3" stroke-width="2.6" opacity=".55"/>
+    <ellipse cx="628.6" cy="82.2" rx="5.1" ry="2.8" transform="rotate(-35 628.6 82.2)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="25.8" cy="330.1" r="17.9" fill="#7fcde3" opacity=".16"/>
+    <circle cx="25.8" cy="330.1" r="17.9" fill="none" stroke="#7fcde3" stroke-width="3" opacity=".7"/>
+    <path d="M14.7 336.4 A12.9 12.9 0 0 0 29.4 342.3" fill="none" stroke="#b9a6ee" stroke-width="2.3" opacity=".55"/>
+    <ellipse cx="19.5" cy="323" rx="3.9" ry="2.1" transform="rotate(-35 19.5 323)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="395.8" cy="246.4" r="19.1" fill="#b9a6ee" opacity=".16"/>
+    <circle cx="395.8" cy="246.4" r="19.1" fill="none" stroke="#b9a6ee" stroke-width="3.1" opacity=".7"/>
+    <path d="M384 253.1 A13.8 13.8 0 0 0 399.7 259.4" fill="none" stroke="#f5a9c8" stroke-width="2.4" opacity=".55"/>
+    <ellipse cx="389.1" cy="238.7" rx="4.2" ry="2.3" transform="rotate(-35 389.1 238.7)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="573.3" cy="310.7" r="29.3" fill="#f5a9c8" opacity=".16"/>
+    <circle cx="573.3" cy="310.7" r="29.3" fill="none" stroke="#f5a9c8" stroke-width="3.6" opacity=".7"/>
+    <path d="M555.2 321 A21.1 21.1 0 0 0 579.2 330.7" fill="none" stroke="#93dcc9" stroke-width="2.8" opacity=".55"/>
+    <ellipse cx="563.1" cy="299" rx="6.4" ry="3.5" transform="rotate(-35 563.1 299)" fill="#ffffff" opacity=".9"/>
+  </g>
+  <g>
+    <circle cx="437.4" cy="210.2" r="16" fill="#93dcc9" opacity=".16"/>
+    <circle cx="437.4" cy="210.2" r="16" fill="none" stroke="#93dcc9" stroke-width="2.9" opacity=".7"/>
+    <path d="M427.5 215.8 A11.5 11.5 0 0 0 440.7 221.1" fill="none" stroke="#7fcde3" stroke-width="2.2" opacity=".55"/>
+    <ellipse cx="431.8" cy="203.8" rx="3.5" ry="1.9" transform="rotate(-35 431.8 203.8)" fill="#ffffff" opacity=".9"/>
+  </g></g>
+<rect width="640" height="640" filter="url(#papel)"/>
+</svg>
