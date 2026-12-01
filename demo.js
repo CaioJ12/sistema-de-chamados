@@ -19,7 +19,13 @@
   const noDia = (dia, min) => new Date(dia.getFullYear(), dia.getMonth(), dia.getDate(), Math.floor(min / 60), min % 60);
   const peso = { urgente: 4, alta: 3, media: 2, baixa: 1 };
   const PRAZO_H = { urgente: 2, alta: 24, media: 72, baixa: 168 };
-  const prazoDe = (c) => (c.compromisso || c.registrado_depois ? null : iso(new Date(c.criado_em).getTime() + PRAZO_H[c.importancia] * 3600e3));
+  // prazo: tarefas que se repetem e datas escolhidas por quem pediu contam do horário marcado; a fila conta da abertura
+  const prazoDe = (c) => {
+    if (c.compromisso || c.registrado_depois) return null;
+    const base = c.agendado_para && (c.repeticao !== "nenhuma" || c.origem_id || !c.auto_agendado)
+      ? Math.max(new Date(c.criado_em).getTime(), new Date(c.agendado_para).getTime()) : new Date(c.criado_em).getTime();
+    return iso(base + PRAZO_H[c.importancia] * 3600e3);
+  };
   let seq = 200, seqEv = 1000, seqSes = 1;
 
   /* ---------------- dados fictícios ---------------- */

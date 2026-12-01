@@ -876,14 +876,22 @@ end $$;
 -- 5b. COMPROMISSOS, AJUSTE DE HORÁRIO, PRAZOS, LEMBRETES E CÓPIAS
 -- ---------------------------------------------------------------------
 
+-- De onde o prazo começa a contar: tarefas que se repetem e datas escolhidas por quem pediu contam do horário marcado;
+-- o que entra na fila (encaixe automático) conta da abertura
+create or replace function public.base_do_prazo(c public.chamados) returns timestamptz language sql stable set search_path = ''
+as $$
+  select case when c.agendado_para is not null and (c.repeticao <> 'nenhuma' or c.origem_id is not null or not c.auto_agendado)
+              then greatest(c.criado_em, c.agendado_para) else c.criado_em end
+$$;
+
 -- Prazo calculado na abertura (e recalculado se a urgência mudar)
 create or replace function public.definir_prazo() returns trigger language plpgsql security definer set search_path = ''
 as $$
 begin
   if new.compromisso or new.registrado_depois then new.prazo_em := null; return new; end if;
   if tg_op = 'INSERT' or new.importancia is distinct from old.importancia then
-    new.prazo_em := new.criado_em + make_interval(hours => coalesce((select horas from public.prazos where importancia = new.importancia), 72));
-    new.prazo_alertado := false;
+    new.prazo_em := public.base_do_prazo(new) + make_interval(hours => coalesce((select horas from public.prazos where importancia = new.importancia), 72));
+    new.prazo_alertado := new.prazo_em <= now() + interval '30 minutes' and tg_op = 'UPDATE';
   end if;
   return new;
 end $$;

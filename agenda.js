@@ -630,9 +630,12 @@ function faixaPrazo(it) {
   const p = new Date(c.prazo_em), d0 = inicioDia(it.dia).getTime();
   const pm = (p.getTime() - d0) / 60000;                 // minuto do dia em que vence (pode ser de outro dia)
   if (pm >= it.fim) return "";                            // o bloco termina antes do prazo
-  const de = Math.max(pm, it.ini);
-  const topo = (de - it.ini) * PPM, altura = Math.max(3, (it.fim - de) * PPM);
-  const passou = d0 + it.fim * 60000 - p.getTime();
+  // só pinta o que já passou de verdade: nada de vermelho num horário que ainda não chegou
+  const agoraMin = (Date.now() - d0) / 60000;
+  const de = Math.max(pm, it.ini), ate = Math.min(it.fim, agoraMin);
+  if (ate <= de) return "";
+  const topo = (de - it.ini) * PPM, altura = Math.max(3, (ate - de) * PPM);
+  const passou = d0 + ate * 60000 - p.getTime();
   return `<div class="prazo-passou ${pm > it.ini ? "com-linha" : ""}" style="top:${topo}px;height:${altura}px" title="Prazo: ${CH.fmt(p)}">
     ${altura >= 15 ? `<span>+${duracao(passou)} além do prazo</span>` : ""}</div>`;
 }
