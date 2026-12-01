@@ -24,7 +24,15 @@
     if (c.compromisso || c.registrado_depois) return null;
     const base = c.agendado_para && (c.repeticao !== "nenhuma" || c.origem_id || !c.auto_agendado)
       ? Math.max(new Date(c.criado_em).getTime(), new Date(c.agendado_para).getTime()) : new Date(c.criado_em).getTime();
-    return iso(base + PRAZO_H[c.importancia] * 3600e3);
+    // soma minutos a partir de um horário sem contar o almoço daquele dia
+    const semAlmoco = (ms, min) => {
+      const t = new Date(ms), m0 = t.getHours() * 60 + t.getMinutes(), alm = TZ_ALMOCO[1] - TZ_ALMOCO[0];
+      return ms + (min + (m0 < TZ_ALMOCO[0] && m0 + min > TZ_ALMOCO[0] ? alm : 0)) * 60000;
+    };
+    const h = PRAZO_H[c.importancia];
+    const janela = h <= 8 ? semAlmoco(base, h * 60) : base + h * 3600e3;
+    // nunca antes de dar tempo de fazer a tarefa
+    return iso(Math.max(janela, semAlmoco(base, Math.max(0, c.duracao_min || 0))));
   };
   let seq = 200, seqEv = 1000, seqSes = 1;
 
@@ -212,6 +220,8 @@
     }
     if ("agendado_para" in campos && campos.agendado_para !== old.agendado_para)
       evento(c.id, "agenda", campos.agendado_para ? "Agendado para " + new Date(campos.agendado_para).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "Voltou para a fila", quem);
+    if (!campos.importancia && c.status === "aberto" && old.prazo_em && new Date(old.prazo_em) > Date.now()
+        && ((("agendado_para" in campos) && campos.agendado_para !== old.agendado_para) || (("duracao_min" in campos) && campos.duracao_min !== old.duracao_min))) c.prazo_em = prazoDe(c);
     if (campos.importancia && campos.importancia !== old.importancia) { c.prazo_em = prazoDe(c); evento(c.id, "importancia", `${old.importancia} → ${campos.importancia}`, quem); }
     if ("nota_admin" in campos && campos.nota_admin !== old.nota_admin) evento(c.id, "nota", campos.nota_admin || "", quem);
     if (campos.devolutiva && campos.devolutiva !== old.devolutiva) evento(c.id, "devolutiva", campos.devolutiva, quem);

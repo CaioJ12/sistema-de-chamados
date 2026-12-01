@@ -73,6 +73,8 @@ create table public.chamados (
   compromisso boolean not null default false,        -- horário bloqueado (reunião, banco...): não é remanejado
   prazo_em timestamptz,                              -- prazo pela urgência (tabela prazos)
   prazo_alertado boolean not null default false,
+  prazo_conta_agenda boolean,                        -- fixado na abertura: o prazo conta do horário marcado (e não da abertura)
+  hora_serie time,                                   -- horário fixo das tarefas que se repetem (remanejos de um dia não mudam as próximas)
   lembrete_para timestamptz,                         -- horário para o qual o lembrete de 10 min já foi enviado
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now()
@@ -325,7 +327,7 @@ begin
       if s.fim > p_desde and s.ini < p_ate then ini := s.ini; fim := s.fim; return next; end if;
     end loop;
     if r.repeticao <> 'nenhuma' and r.agendado_para is not null then
-      t := r.agendado_para; i := 0; movel := false;
+      t := case when r.hora_serie is null then r.agendado_para else ((r.agendado_para at time zone 'America/Sao_Paulo')::date + r.hora_serie) at time zone 'America/Sao_Paulo' end; i := 0; movel := false;
       loop
         i := i + 1; exit when i > 60;
         t := public.proxima_ocorrencia(t, r.repeticao, r.repeticao_dias, r.repeticao_dia_mes);
@@ -409,6 +411,7 @@ begin
   if v_total > 30 then raise exception 'Muitos chamados agora. Tente de novo em 1 minuto.'; end if;
   delete from public.abertura_limite where janela < now() - interval '1 hour';
 
+  if p_agendado_para is not null and p_agendado_para < now() - interval '5 minutes' then raise exception 'Esse horário já passou. Escolha um horário a partir de agora.'; end if;
   p_repeticao := coalesce(p_repeticao, 'nenhuma');
   if p_repeticao <> 'nenhuma' and v_ag is null then
     v_ag := public.proxima_ocorrencia(((now() at time zone 'America/Sao_Paulo')::date - 1 + time '09:00') at time zone 'America/Sao_Paulo', p_repeticao, p_repeticao_dias, p_repeticao_dia_mes);
@@ -789,16 +792,19 @@ create trigger chamados_sessao after update of status on public.chamados for eac
 -- Ao concluir uma tarefa que se repete, cria a próxima (respeitando a data final)
 create or replace function public.criar_proxima_recorrencia() returns trigger language plpgsql security definer set search_path = ''
 as $$
-declare prox timestamptz; novo bigint;
+declare prox timestamptz; novo bigint; base timestamptz; tz text := 'America/Sao_Paulo';
 begin
   if new.status = 'concluido' and old.status <> 'concluido' and new.repeticao <> 'nenhuma' then
-    prox := public.proxima_ocorrencia(coalesce(old.agendado_para, old.criado_em), new.repeticao, new.repeticao_dias, new.repeticao_dia_mes);
+    -- a próxima vez segue o horário da série, mesmo que esta tenha sido remanejada
+    base := coalesce(old.agendado_para, old.criado_em);
+    if old.hora_serie is not null then base := ((base at time zone tz)::date + old.hora_serie) at time zone tz; end if;
+    prox := public.proxima_ocorrencia(base, new.repeticao, new.repeticao_dias, new.repeticao_dia_mes);
     if prox is not null and new.repeticao_ate is not null and prox > new.repeticao_ate then
       insert into public.chamado_eventos (chamado_id, acao, detalhe, feito_por)
       values (new.id, 'recorrencia', 'Repetição encerrada: o prazo terminou em ' || to_char(new.repeticao_ate at time zone 'America/Sao_Paulo','DD/MM/YYYY'), 'sistema');
     elsif prox is not null then
-      insert into public.chamados (nome, cargo, criado_por, contato, importancia, tipo, tipo_outro, observacoes, agendado_para, repeticao, repeticao_dias, repeticao_dia_mes, repeticao_ate, origem_id, duracao_min)
-      values (new.nome, new.cargo, new.criado_por, new.contato, new.importancia, new.tipo, new.tipo_outro, new.observacoes, prox, new.repeticao, new.repeticao_dias, new.repeticao_dia_mes, new.repeticao_ate, coalesce(new.origem_id, new.id), new.duracao_min)
+      insert into public.chamados (nome, cargo, criado_por, contato, importancia, tipo, tipo_outro, observacoes, agendado_para, repeticao, repeticao_dias, repeticao_dia_mes, repeticao_ate, origem_id, duracao_min, compromisso, hora_serie)
+      values (new.nome, new.cargo, new.criado_por, new.contato, new.importancia, new.tipo, new.tipo_outro, new.observacoes, prox, new.repeticao, new.repeticao_dias, new.repeticao_dia_mes, new.repeticao_ate, coalesce(new.origem_id, new.id), new.duracao_min, new.compromisso, old.hora_serie)
       returning id into novo;
       insert into public.chamado_eventos (chamado_id, acao, detalhe, feito_por) values (new.id, 'recorrencia', 'Próxima ocorrência criada: #' || novo, 'sistema');
     end if;
@@ -880,22 +886,42 @@ end $$;
 -- o que entra na fila (encaixe automático) conta da abertura
 create or replace function public.base_do_prazo(c public.chamados) returns timestamptz language sql stable set search_path = ''
 as $$
-  select case when c.agendado_para is not null and (c.repeticao <> 'nenhuma' or c.origem_id is not null or not c.auto_agendado)
+  select case when c.agendado_para is not null and coalesce(c.prazo_conta_agenda, c.repeticao <> 'nenhuma' or c.origem_id is not null or not c.auto_agendado)
               then greatest(c.criado_em, c.agendado_para) else c.criado_em end
 $$;
 
--- Prazo calculado na abertura (e recalculado se a urgência mudar)
+-- Prazo = janela da urgência (até 8 h não conta o almoço), mas nunca antes de dar tempo de fazer a tarefa
+create or replace function public.calcular_prazo(c public.chamados) returns timestamptz language sql stable set search_path = ''
+as $$
+  with b as (select public.base_do_prazo(c) as base, coalesce((select horas from public.prazos where importancia = c.importancia), 72) as h)
+  select greatest(
+    case when b.h <= 8 then (select max(s.fim) from public.segmentos(b.base, b.h * 60) s) else b.base + make_interval(hours => b.h) end,
+    (select max(s.fim) from public.segmentos(b.base, greatest(coalesce(c.duracao_min, 0), 0)) s)
+  ) from b
+$$;
+
+-- Prazo calculado na abertura e recalculado se a urgência mudar. Enquanto o prazo não venceu e a tarefa
+-- não começou, mudar a duração ou remarcar à mão recalcula; remanejos do sistema não empurram o prazo
 create or replace function public.definir_prazo() returns trigger language plpgsql security definer set search_path = ''
 as $$
 begin
+  if tg_op = 'INSERT' then
+    if new.repeticao <> 'nenhuma' and new.hora_serie is null and new.agendado_para is not null then
+      new.hora_serie := (new.agendado_para at time zone 'America/Sao_Paulo')::time;
+    end if;
+    new.prazo_conta_agenda := new.agendado_para is not null and (new.repeticao <> 'nenhuma' or new.origem_id is not null or not new.auto_agendado);
+  end if;
   if new.compromisso or new.registrado_depois then new.prazo_em := null; return new; end if;
-  if tg_op = 'INSERT' or new.importancia is distinct from old.importancia then
-    new.prazo_em := public.base_do_prazo(new) + make_interval(hours => coalesce((select horas from public.prazos where importancia = new.importancia), 72));
+  if tg_op = 'INSERT' or new.importancia is distinct from old.importancia
+     or (new.status = 'aberto' and old.prazo_em > now()
+         and (new.duracao_min is distinct from old.duracao_min
+              or (new.agendado_para is distinct from old.agendado_para and not new.auto_agendado))) then
+    new.prazo_em := public.calcular_prazo(new);
     new.prazo_alertado := new.prazo_em <= now() + interval '30 minutes' and tg_op = 'UPDATE';
   end if;
   return new;
 end $$;
-create trigger chamados_prazo before insert or update of importancia on public.chamados for each row execute function public.definir_prazo();
+create trigger chamados_prazo before insert or update of importancia, agendado_para, duracao_min on public.chamados for each row execute function public.definir_prazo();
 
 -- Bloquear horário: cria o compromisso e tira dali o que pode ser remanejado
 create or replace function public.criar_compromisso(p_descricao text, p_inicio timestamptz, p_fim timestamptz, p_repeticao text default 'nenhuma')

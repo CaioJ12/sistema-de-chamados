@@ -67,7 +67,9 @@ function moverRef(n) {
 /* ---------- repetições projetadas (próximas vezes, só para visualizar e reservar horário) ---------- */
 function projecoes(c, ate) {
   if (c.repeticao === "nenhuma" || !c.agendado_para || !ativo(c)) return [];
-  const base = new Date(c.agendado_para), h = base.getHours(), m = base.getMinutes(), out = [];
+  // horário fixo da série (o remanejo de um dia não muda as próximas vezes)
+  const base = new Date(c.agendado_para), out = [];
+  const [h, m] = c.hora_serie ? c.hora_serie.split(":").map(Number) : [base.getHours(), base.getMinutes()];
   for (let i = 1; i <= 120; i++) {
     const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i, h, m);
     if (d > ate || (c.repeticao_ate && d > new Date(c.repeticao_ate))) break;
