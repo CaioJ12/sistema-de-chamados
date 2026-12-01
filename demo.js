@@ -190,6 +190,24 @@
   }
 
   /* ---------------- "gatilhos" do banco ---------------- */
+  // cancelado só esta vez: cria a próxima vez da tarefa que se repete (como o gatilho do banco)
+  function continuarSerie(c) {
+    if (c.repeticao === "nenhuma") return;
+    if (c.serie_encerrada) { evento(c.id, "recorrencia", "Repetição encerrada junto com o cancelamento", "sistema"); return; }
+    const base = new Date(c.agendado_para || agora()), agoraD = agora(); let d = new Date(base);
+    for (let i = 0; i < 60; i++) {
+      d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, base.getHours(), base.getMinutes());
+      const ok = c.repeticao === "diaria" || (c.repeticao === "semanal" && (c.repeticao_dias || []).includes(d.getDay())) || (c.repeticao === "mensal" && d.getDate() === c.repeticao_dia_mes);
+      if (ok && ehDiaUtil(d) && d > agoraD) break;
+    }
+    if (c.repeticao_ate && d > new Date(c.repeticao_ate)) return;
+    const n = { ...c, id: seq++, status: "aberto", agendado_para: iso(d), iniciado_em: null, concluido_em: null, trabalhado_min: 0, devolutiva: null, avaliacao_nota: null,
+      cancelado_motivo: null, cancelado_detalhe: null, cancelado_por: null, cancelado_em: null, serie_encerrada: false, origem_id: c.origem_id || c.id, criado_em: iso(agoraD) };
+    n.prazo_em = prazoDe(n);
+    DB.chamados.push(n);
+    evento(c.id, "recorrencia", "Cancelada só esta vez; a repetição continua em #" + n.id, "sistema");
+  }
+
   function aplicar(c, campos) {
     const old = { ...c }, quem = eu()?.nome || "sistema", agoraD = agora();
     Object.assign(c, campos); c.atualizado_em = iso(agoraD);
@@ -204,6 +222,7 @@
         DB.chamado_sessoes.push({ id: seqSes++, chamado_id: c.id, inicio: iso(agoraD), fim: null });
         evento(c.id, "iniciado", (old.status === "pausado" ? "Retomado às " : "Iniciado às ") + hm, quem);
       } else if (c.status === "pausado") evento(c.id, "pausado", "Pausado às " + hm, quem);
+      else if (c.status === "cancelado" && old.status !== "cancelado") continuarSerie(c);
       else if (c.status === "concluido") {
         c.concluido_em = iso(agoraD);
         evento(c.id, "finalizado", `Finalizado às ${hm}${c.trabalhado_min ? ", levou " + c.trabalhado_min + " min" : ""}`, quem);
@@ -288,6 +307,11 @@
         if (!ehDiaUtil(d)) {
           if (p.p_ao_conflito !== "proximo") return { conflito: true, motivo: "sem_expediente", descricao: DB.dias_sem_expediente.find((f) => f.data === chaveDia(d))?.descricao || "Fim de semana", sugestao: proximoLivre(d, dur) };
           modo = "proximo"; ag = proximoLivre(d, dur); auto = true;
+        } else if (minDia(d) < INI || minDia(d) >= FIM || (minDia(d) >= TZ_ALMOCO[0] && minDia(d) < TZ_ALMOCO[1])) {
+          const hm2 = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+          if (p.p_ao_conflito !== "proximo") return { conflito: true, motivo: "fora_expediente", sugestao: proximoLivre(d, dur),
+            descricao: `O horário de trabalho é das ${hm2(INI)} às ${hm2(FIM)}, com almoço das ${hm2(TZ_ALMOCO[0])} às ${hm2(TZ_ALMOCO[1])}.` };
+          modo = "proximo"; ag = proximoLivre(d, dur); auto = true;
         } else {
           const dia = new Date(d.getFullYear(), d.getMonth(), d.getDate());
           const meus = seg2(minDia(d), dur).map(([a, b]) => [noDia(dia, a).getTime(), noDia(dia, b).getTime()]);
@@ -300,7 +324,10 @@
             if (toma) {
               const novoId = seq;
               for (const c of conf) {
-                const nova = proximoLivre(agora(), c.duracao_min, c.id);
+                const desde = Math.max(Date.now(), meus[meus.length - 1][1], new Date(c.agendado_para).getTime());
+                const nova = proximoLivre(new Date(desde), c.duracao_min, c.id);
+                if (nova && c.prazo_em && c.agendado_para && new Date(nova) > new Date(c.agendado_para))
+                  c.prazo_em = iso(new Date(c.prazo_em).getTime() + (new Date(nova) - new Date(c.agendado_para)));
                 Object.assign(c, { agendado_para: nova, auto_agendado: true });
                 evento(c.id, "agenda", `Remanejado: o chamado #${novoId} é mais urgente e ficou com o horário`, "sistema");
                 realocados++;
@@ -328,7 +355,8 @@
       if (!c || (c.criado_por !== D.eu && !ehAdm())) throw new Error("Chamado não encontrado.");
       if (!["aberto", "em_andamento", "pausado"].includes(c.status)) throw new Error("Este chamado já foi encerrado.");
       if (p.p_motivo === "outro" && !p.p_detalhe) throw new Error("Escreva o motivo do cancelamento.");
-      Object.assign(c, { status: "cancelado", cancelado_motivo: p.p_motivo, cancelado_detalhe: p.p_detalhe, cancelado_por: eu().nome, cancelado_em: iso(agora()) });
+      Object.assign(c, { status: "cancelado", cancelado_motivo: p.p_motivo, cancelado_detalhe: p.p_detalhe, cancelado_por: eu().nome, cancelado_em: iso(agora()), serie_encerrada: !!p.p_encerrar_serie });
+      continuarSerie(c);
       evento(c.id, "cancelado", "Cancelado: " + ({ ja_resolvido: "Já resolvido", obsoleto: "Obsoleto", outro: "Outro" })[p.p_motivo] + (p.p_detalhe ? ` (${p.p_detalhe})` : ""), eu().nome);
     },
     avaliar_chamado(p) {

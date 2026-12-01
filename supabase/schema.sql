@@ -75,6 +75,7 @@ create table public.chamados (
   prazo_alertado boolean not null default false,
   prazo_conta_agenda boolean,                        -- fixado na abertura: o prazo conta do horário marcado (e não da abertura)
   hora_serie time,                                   -- horário fixo das tarefas que se repetem (remanejos de um dia não mudam as próximas)
+  serie_encerrada boolean not null default false,    -- cancelado com "encerrar a repetição" (senão a repetição continua)
   lembrete_para timestamptz,                         -- horário para o qual o lembrete de 10 min já foi enviado
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now()
@@ -259,22 +260,36 @@ end $$;
 -- ---------------------------------------------------------------------
 
 -- Partes reais de uma atividade: se cruza o almoço, pausa às 11:40 e continua às 12:40
+-- Trechos de uma tarefa: divide no almoço e no fim do expediente (continua no próximo dia útil)
 create or replace function public.segmentos(p_ini timestamptz, p_dur int)
 returns table (ini timestamptz, fim timestamptz) language plpgsql stable set search_path = ''
 as $$
 declare
-  tz text := 'America/Sao_Paulo';
-  d date := (p_ini at time zone tz)::date;
-  li timestamptz := (d + (select j.almoco_ini from public.jornada() j)) at time zone tz;
-  lf timestamptz := (d + (select j.almoco_fim from public.jornada() j)) at time zone tz;
-  f timestamptz := p_ini + make_interval(mins => p_dur);
+  tz text := 'America/Sao_Paulo'; j record; t timestamp; d date; e timestamp; leva int; n int := 0;
+  resta int := greatest(coalesce(p_dur, 0), 0);
 begin
-  if p_ini < li and f > li then
-    ini := p_ini; fim := li; return next;
-    ini := lf; fim := lf + (f - li); return next;
-  else
-    ini := p_ini; fim := f; return next;
-  end if;
+  select * into j from public.jornada();
+  t := p_ini at time zone tz; d := t::date;
+  if resta = 0 then ini := p_ini; fim := p_ini; return next; return; end if;
+  loop
+    n := n + 1; exit when n > 60;
+    if t::time < j.almoco_ini then e := d + j.almoco_ini;          -- manhã: vai até o almoço
+    elsif t::time < j.fim then e := d + j.fim;                      -- tarde: vai até o fim do expediente
+    else e := t + make_interval(mins => resta);                     -- marcado à mão depois do expediente: não divide
+    end if;
+    leva := least(resta, ceil(extract(epoch from (e - t)) / 60)::int);
+    if leva > 0 then
+      ini := t at time zone tz; fim := (t + make_interval(mins => leva)) at time zone tz; return next;
+      resta := resta - leva;
+    end if;
+    exit when resta <= 0;
+    if e = d + j.almoco_ini then t := d + j.almoco_fim;
+    else
+      d := d + 1;
+      while not public.dia_util(d) loop d := d + 1; end loop;
+      t := d + j.ini;
+    end if;
+  end loop;
 end $$;
 
 -- Próxima vez de uma tarefa que se repete ("todo dia" = todo dia útil; feriado empurra para o próximo dia útil)
@@ -367,7 +382,8 @@ begin
       exit when t >= dfim;
       mx := null; ok := true;
       for s in select * from public.segmentos(t, p_dur) loop
-        if s.fim > dfim then ok := false; end if;
+        -- o que cabe num dia não fica partido entre dois dias; o que é maior que um dia pode
+        if s.fim > dfim and p_dur <= extract(epoch from (jj.fim - jj.ini) - (jj.almoco_fim - jj.almoco_ini)) / 60 then ok := false; end if;
         for i in 1 .. coalesce(array_length(ini_arr, 1), 0) loop
           if ini_arr[i] < s.fim and fim_arr[i] > s.ini then mx := greatest(coalesce(mx, fim_arr[i]), fim_arr[i]); end if;
         end loop;
@@ -429,6 +445,18 @@ begin
         'descricao', coalesce((select x.descricao from public.dias_sem_expediente x where x.data = (v_ag at time zone 'America/Sao_Paulo')::date), 'Fim de semana'),
         'sugestao', public.proximo_horario_livre(v_ag, v_dur));
     end if;
+  elsif exists (select 1 from public.jornada() jx
+                 where (v_ag at time zone 'America/Sao_Paulo')::time < jx.ini or (v_ag at time zone 'America/Sao_Paulo')::time >= jx.fim
+                    or ((v_ag at time zone 'America/Sao_Paulo')::time >= jx.almoco_ini and (v_ag at time zone 'America/Sao_Paulo')::time < jx.almoco_fim)) then
+    -- horário escolhido fora do expediente ou no almoço
+    if p_ao_conflito = 'proximo' then
+      v_modo := 'proximo'; v_ag := public.proximo_horario_livre(v_ag, v_dur); v_auto := true;
+    else
+      return jsonb_build_object('conflito', true, 'motivo', 'fora_expediente',
+        'descricao', (select 'O horário de trabalho é das ' || to_char(jx.ini, 'HH24:MI') || ' às ' || to_char(jx.fim, 'HH24:MI')
+                             || ', com almoço das ' || to_char(jx.almoco_ini, 'HH24:MI') || ' às ' || to_char(jx.almoco_fim, 'HH24:MI') || '.' from public.jornada() jx),
+        'sugestao', public.proximo_horario_livre(v_ag, v_dur));
+    end if;
   else
     select array_agg(distinct o.id), coalesce(bool_and(o.movel and o.peso < v_peso), false), count(*)
       into v_conflitos, v_pode_tomar, v_qtd
@@ -452,8 +480,11 @@ begin
   if v_modo = 'tomou' then
     foreach rid in array v_conflitos loop
       select duracao_min into rdur from public.chamados where id = rid;
-      nova := public.proximo_horario_livre(now(), rdur, rid);
-      update public.chamados set agendado_para = nova, auto_agendado = true where id = rid;
+      -- quem perde o horário procura vaga a partir do horário que tinha e leva o prazo junto
+      nova := public.proximo_horario_livre(greatest(now(), (select x.agendado_para from public.chamados x where x.id = rid)), rdur, rid);
+      update public.chamados set prazo_em = case when prazo_em is not null and agendado_para is not null and nova > agendado_para then prazo_em + (nova - agendado_para) else prazo_em end,
+             prazo_alertado = case when prazo_em is not null and agendado_para is not null and nova > agendado_para then false else prazo_alertado end,
+             agendado_para = nova, auto_agendado = true where id = rid;
       insert into public.chamado_eventos (chamado_id, acao, detalhe, feito_por)
       values (rid, 'agenda', 'Remanejado: o chamado #' || novo_id || ' é mais urgente e ficou com o horário', 'sistema');
       v_realocados := v_realocados + 1;
@@ -464,9 +495,9 @@ end $$;
 
 -- Quem pediu vê os próprios chamados (sem agenda, horários nem andamento)
 create or replace function public.meus_chamados_abertos()
-returns table (id bigint, tipo text, tipo_outro text, importancia text, observacoes text, criado_em timestamptz)
+returns table (id bigint, tipo text, tipo_outro text, importancia text, observacoes text, criado_em timestamptz, repeticao text)
 language sql stable security definer set search_path = ''
-as $$ select c.id, c.tipo, c.tipo_outro, c.importancia, c.observacoes, c.criado_em from public.chamados c
+as $$ select c.id, c.tipo, c.tipo_outro, c.importancia, c.observacoes, c.criado_em, c.repeticao from public.chamados c
       where c.criado_por = auth.uid() and c.status in ('aberto', 'em_andamento', 'pausado') order by c.criado_em desc $$;
 
 create or replace function public.meus_chamados_encerrados()
@@ -484,7 +515,8 @@ as $$
   order by coalesce(c.concluido_em, c.cancelado_em, c.atualizado_em) desc
 $$;
 
-create or replace function public.cancelar_chamado(p_id bigint, p_motivo text, p_detalhe text default null)
+-- p_encerrar_serie: numa tarefa que se repete, encerra a repetição; senão cancela só esta vez e a próxima é criada
+create or replace function public.cancelar_chamado(p_id bigint, p_motivo text, p_detalhe text default null, p_encerrar_serie boolean default false)
 returns void language plpgsql security definer set search_path = ''
 as $$
 declare ch public.chamados; eu public.perfis; nomes jsonb := '{"ja_resolvido":"Já resolvido","obsoleto":"Obsoleto","outro":"Outro"}';
@@ -497,7 +529,7 @@ begin
   if p_motivo not in ('ja_resolvido', 'obsoleto', 'outro') then raise exception 'Escolha o motivo do cancelamento.'; end if;
   if p_motivo = 'outro' and nullif(btrim(p_detalhe), '') is null then raise exception 'Escreva o motivo do cancelamento.'; end if;
   update public.chamados set status = 'cancelado', cancelado_motivo = p_motivo, cancelado_detalhe = nullif(btrim(p_detalhe), ''),
-         cancelado_por = eu.nome, cancelado_em = now() where id = p_id;
+         cancelado_por = eu.nome, cancelado_em = now(), serie_encerrada = coalesce(p_encerrar_serie, false) where id = p_id;
   insert into public.chamado_eventos (chamado_id, acao, detalhe, feito_por)
   values (p_id, 'cancelado', 'Cancelado: ' || (nomes->>p_motivo) || coalesce(' (' || left(nullif(btrim(p_detalhe), ''), 300) || ')', ''), eu.nome);
   perform public.disparar_aviso('cancelado', p_id);
@@ -794,7 +826,15 @@ create or replace function public.criar_proxima_recorrencia() returns trigger la
 as $$
 declare prox timestamptz; novo bigint; base timestamptz; tz text := 'America/Sao_Paulo';
 begin
-  if new.status = 'concluido' and old.status <> 'concluido' and new.repeticao <> 'nenhuma' then
+  if new.repeticao <> 'nenhuma'
+     and ((new.status = 'concluido' and old.status <> 'concluido')
+          or (new.status = 'cancelado' and old.status not in ('cancelado', 'concluido'))) then
+    -- cancelado com "encerrar a repetição": não cria a próxima
+    if new.status = 'cancelado' and new.serie_encerrada then
+      insert into public.chamado_eventos (chamado_id, acao, detalhe, feito_por)
+      values (new.id, 'recorrencia', 'Repetição encerrada junto com o cancelamento', 'sistema');
+      return null;
+    end if;
     -- a próxima vez segue o horário da série, mesmo que esta tenha sido remanejada
     base := coalesce(old.agendado_para, old.criado_em);
     if old.hora_serie is not null then base := ((base at time zone tz)::date + old.hora_serie) at time zone tz; end if;
@@ -806,7 +846,7 @@ begin
       insert into public.chamados (nome, cargo, criado_por, contato, importancia, tipo, tipo_outro, observacoes, agendado_para, repeticao, repeticao_dias, repeticao_dia_mes, repeticao_ate, origem_id, duracao_min, compromisso, hora_serie)
       values (new.nome, new.cargo, new.criado_por, new.contato, new.importancia, new.tipo, new.tipo_outro, new.observacoes, prox, new.repeticao, new.repeticao_dias, new.repeticao_dia_mes, new.repeticao_ate, coalesce(new.origem_id, new.id), new.duracao_min, new.compromisso, old.hora_serie)
       returning id into novo;
-      insert into public.chamado_eventos (chamado_id, acao, detalhe, feito_por) values (new.id, 'recorrencia', 'Próxima ocorrência criada: #' || novo, 'sistema');
+      insert into public.chamado_eventos (chamado_id, acao, detalhe, feito_por) values (new.id, 'recorrencia', case when new.status = 'cancelado' then 'Cancelada só esta vez; a repetição continua em #' else 'Próxima ocorrência criada: #' end || novo, 'sistema');
     end if;
   end if;
   return null;
@@ -948,7 +988,9 @@ begin
     where o.movel and o.ini < p_fim and o.fim > p_inicio
   loop
     nova := public.proximo_horario_livre(greatest(now(), p_fim), r.duracao_min, r.id);
-    update public.chamados set agendado_para = nova, auto_agendado = true where id = r.id;
+    update public.chamados set prazo_em = case when prazo_em is not null and agendado_para is not null and nova > agendado_para then prazo_em + (nova - agendado_para) else prazo_em end,
+           prazo_alertado = case when prazo_em is not null and agendado_para is not null and nova > agendado_para then false else prazo_alertado end,
+           agendado_para = nova, auto_agendado = true where id = r.id;
     insert into public.chamado_eventos (chamado_id, acao, detalhe, feito_por)
     values (r.id, 'agenda', 'Remanejado: horário bloqueado para "' || left(btrim(p_descricao), 80) || '"', 'sistema');
     n := n + 1;
@@ -1108,7 +1150,7 @@ grant execute on function
   public.is_admin(), public.pode_ver_agenda(), public.pode_ver_anexo(bigint), public.pode_anexar(bigint), public.id_da_pasta(text),
   public.abrir_chamado(text,text,text,timestamptz,text,text,smallint[],smallint,smallint,timestamptz,text),
   public.meus_chamados_abertos(), public.meus_chamados_encerrados(),
-  public.cancelar_chamado(bigint,text,text), public.avaliar_chamado(bigint,smallint,text),
+  public.cancelar_chamado(bigint,text,text,boolean), public.avaliar_chamado(bigint,smallint,text),
   public.sugerir_mudanca(bigint,timestamptz,text,smallint,text), public.sugerir_lote(jsonb,text),
   public.decidir_sugestao(bigint,boolean,text), public.decidir_lote(uuid,boolean,text),
   public.registrar_anexo(text,text,text,int), public.registrar_atividade_feita(text,text,timestamptz,timestamptz,text,text),

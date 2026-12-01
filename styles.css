@@ -700,3 +700,9 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
   :root:not([data-tema]) .blk.proj { background: color-mix(in srgb, var(--c) 10%, var(--cor-base)); }
   :root:not([data-tema]) .tag-mini, :root:not([data-tema]) .ftab { box-shadow: 0 0 0 1px #ffffff40; }
 }
+
+/* ---------- cancelar tarefa que se repete ---------- */
+.serie-dlg { margin: 0 0 14px; }
+.serie-dlg .conflict { margin: 0; }
+.serie-dlg p { margin: 6px 0 12px; }
+.cancel-box .serie-pick { margin: 4px 0 10px; }

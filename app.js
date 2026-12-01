@@ -279,7 +279,8 @@ function viewNovo() {
       const sug = data.sugestao ? new Date(data.sugestao) : null;
       $("nMsg").innerHTML = `
         <div class="conflict" role="alertdialog" aria-labelledby="cfT">
-          <b id="cfT">${data.motivo === "sem_expediente" ? `Dia sem expediente: ${esc(data.descricao || "")}` : "Horário escolhido ocupado"}</b>
+          <b id="cfT">${data.motivo === "sem_expediente" ? `Dia sem expediente: ${esc(data.descricao || "")}` : data.motivo === "fora_expediente" ? "Horário fora do expediente" : "Horário escolhido ocupado"}</b>
+          ${data.motivo === "fora_expediente" && data.descricao ? `<p style="margin:4px 0 0">${esc(data.descricao)}</p>` : ""}
           <p>Deseja escolher outro horário${sug ? ` ou inserir no horário vago mais próximo (<span class="num">${esc(CH.fmtCurto(sug))}</span>)` : ""}?</p>
           <div class="cf-acts">
             <button type="button" class="btn emph" id="cfOutro">Escolher outro horário</button>
@@ -683,7 +684,10 @@ async function abrirFicha(c, admin) {
   montarAnexos($("anexosFicha"), c.id, { podeAdicionar: admin, podeRemover: admin });
 
   if (admin) {
-    if ($("bDesbloquear")) $("bDesbloquear").onclick = () => confirm("Remover este bloqueio da agenda? O horário volta a ficar livre.") && salvar(c.id, { status: "cancelado" }, "Bloqueio removido");
+    if ($("bDesbloquear")) $("bDesbloquear").onclick = async () => {
+      if (c.repeticao !== "nenhuma") { const esc2 = await perguntarSerie(c, "Remover o bloqueio"); if (esc2) salvar(c.id, { status: "cancelado", serie_encerrada: esc2 === "serie" }, esc2 === "serie" ? "Bloqueio e repetição removidos" : "Bloqueio removido só desta vez"); return; }
+      if (confirm("Remover este bloqueio da agenda? O horário volta a ficar livre.")) salvar(c.id, { status: "cancelado" }, "Bloqueio removido");
+    };
     if ($("bIniciar")) $("bIniciar").onclick = () => salvar(c.id, { status: "em_andamento" }, "Iniciado às " + hora(new Date()));
     if ($("bFinalizar")) $("bFinalizar").onclick = () => {
       const box = $("finBox"); if (!box) return;
@@ -705,7 +709,12 @@ async function abrirFicha(c, admin) {
     if (c.status === "em_andamento" && c.iniciado_em)
       S.tick = setInterval(() => { const el = $("clkDur"); if (!el) return clearInterval(S.tick); el.textContent = duracao(tempoGasto(c)); }, 15000);
     document.querySelector(".sheet").addEventListener("click", (e) => {
-      const b = e.target.closest("button[data-campo]"); if (b) salvar(c.id, { [b.dataset.campo]: b.dataset.val }, "Alteração salva");
+      const b = e.target.closest("button[data-campo]"); if (!b) return;
+      if (b.dataset.campo === "status" && b.dataset.val === "cancelado" && c.repeticao !== "nenhuma" && c.status !== "cancelado") {
+        perguntarSerie(c, "Cancelar").then((r) => r && salvar(c.id, { status: "cancelado", serie_encerrada: r === "serie" }, r === "serie" ? "Cancelado e repetição encerrada" : "Cancelado só desta vez"));
+        return;
+      }
+      salvar(c.id, { [b.dataset.campo]: b.dataset.val }, "Alteração salva");
     });
     $("shAgSalvar").onclick = () => salvar(c.id, { agendado_para: $("shAg").value ? new Date($("shAg").value).toISOString() : null, auto_agendado: false }, "Data salva");
     $("shDur").onchange = () => salvar(c.id, { duracao_min: +$("shDur").value }, "Duração salva");
@@ -1143,4 +1152,26 @@ function montarAparencia() {
   };
   box.querySelectorAll('input[name="tema"]').forEach((r) => (r.onchange = salvar));
   $("aDalt").onchange = salvar;
+}
+
+/* ================= tarefa que se repete: cancelar só esta vez ou a repetição inteira ================= */
+function perguntarSerie(c, acao) {
+  return new Promise((resolve) => {
+    document.getElementById("serieDlg")?.remove();
+    const box = document.createElement("div");
+    box.id = "serieDlg"; box.className = "serie-dlg"; box.setAttribute("role", "alertdialog"); box.setAttribute("aria-labelledby", "serieT");
+    box.innerHTML = `
+      <div class="conflict">
+        <b id="serieT">${esc(acao)}: esta tarefa se repete (${esc(CH.repeticaoTexto(c))})</b>
+        <p>Vale só para esta vez ou para todas as próximas?</p>
+        <div class="cf-acts">
+          <button type="button" class="btn emph" data-r="esta">Só esta vez</button>
+          <button type="button" class="btn quiet" data-r="serie">Encerrar a repetição</button>
+          <button type="button" class="btn quiet" data-r="">Voltar</button>
+        </div>
+      </div>`;
+    (document.querySelector(".sheet .sheet-body") || document.querySelector(".sheet") || document.body).prepend(box);
+    box.querySelector("button").focus();
+    box.onclick = (e) => { const b = e.target.closest("button[data-r]"); if (!b) return; box.remove(); resolve(b.dataset.r || null); };
+  });
 }

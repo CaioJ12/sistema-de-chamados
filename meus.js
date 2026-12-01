@@ -32,7 +32,7 @@ async function viewMeus() {
   }
   $("meusLista").innerHTML = data.map((c) => {
     const t = CH.tipo[c.tipo];
-    return `<article class="meu" data-id="${c.id}" style="--c:${t.cor}">
+    return `<article class="meu" data-id="${c.id}" data-rep="${c.repeticao && c.repeticao !== "nenhuma" ? 1 : ""}" style="--c:${t.cor}">
       <div class="meu-h">
         <span class="tag-mini">${t.icone} ${esc(c.tipo === "outros" && c.tipo_outro ? c.tipo_outro : t.nome)}</span>
         <span class="num" style="color:var(--muted)">#${c.id}</span>
@@ -61,23 +61,29 @@ document.addEventListener("click", async (e) => {
         ${Object.entries(MOTIVOS_CANCEL).map(([k, n]) => `<label><input type="radio" name="mot-${art.dataset.id}" value="${k}"><span>${n}</span></label>`).join("")}
       </div>
       <textarea class="input" maxlength="500" placeholder="Explique em poucas palavras (obrigatório se escolher Outro)" style="min-height:70px"></textarea>
+      ${art.dataset.rep ? `<div class="serie-pick" style="margin-top:10px"><b>Este chamado se repete.</b>
+        <div class="rep-pick" style="margin:8px 0 0">
+          <label><input type="radio" name="serie-${art.dataset.id}" value="esta" checked><span>Só esta vez</span></label>
+          <label><input type="radio" name="serie-${art.dataset.id}" value="serie"><span>Encerrar a repetição</span></label>
+        </div></div>` : ""}
       <div class="inline" style="margin-top:10px">
         <button class="btn danger" data-confirmar style="background:var(--err);color:#fff;border-color:var(--err)">Confirmar cancelamento</button>
         <button class="btn quiet" data-voltar>Voltar</button>
       </div>
       <div class="cmsg" role="alert"></div>`;
-    box.querySelector("input").focus();
+    box.querySelector('input[name^="mot-"]').focus();
     return;
   }
   if (e.target.closest("[data-voltar]")) { box.classList.add("hidden"); box.innerHTML = ""; return; }
   const conf = e.target.closest("[data-confirmar]");
   if (conf) {
-    const motivo = box.querySelector("input:checked")?.value, detalhe = box.querySelector("textarea").value.trim();
+    const motivo = box.querySelector('input[name^="mot-"]:checked')?.value, detalhe = box.querySelector("textarea").value.trim();
+    const encerrar = box.querySelector('input[name^="serie-"]:checked')?.value === "serie";
     const erro = (t) => (box.querySelector(".cmsg").innerHTML = `<div class="alert err">${esc(t)}</div>`);
     if (!motivo) return erro("Escolha o motivo do cancelamento.");
     if (motivo === "outro" && !detalhe) return erro("Escreva o motivo do cancelamento.");
     conf.disabled = true;
-    const { error } = await sb.rpc("cancelar_chamado", { p_id: +art.dataset.id, p_motivo: motivo, p_detalhe: detalhe || null });
+    const { error } = await sb.rpc("cancelar_chamado", { p_id: +art.dataset.id, p_motivo: motivo, p_detalhe: detalhe || null, p_encerrar_serie: encerrar });
     conf.disabled = false;
     if (error) return erro(error.message);
     toast(`Chamado #${art.dataset.id} cancelado`);

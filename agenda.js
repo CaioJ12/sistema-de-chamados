@@ -31,10 +31,26 @@ function segMin(ini, dur) {
     ? [[ini, JORNADA.almocoIni], [JORNADA.almocoFim, JORNADA.almocoFim + (f - JORNADA.almocoIni)]]
     : [[ini, f]];
 }
-function segMs(data, durMin) {
-  const dia = inicioDia(data), base = minDoDia(data);
-  return segMin(base, durMin).map(([a, b]) => [emData(dia, a).getTime(), emData(dia, b).getTime()]);
+// divide no almoço e no fim do expediente; o que passa do fim continua no próximo dia útil (igual ao banco)
+function segDias(inicio, durMin) {
+  const out = []; let d = inicioDia(inicio), t = minDoDia(inicio), resta = Math.max(0, durMin), n = 0;
+  if (!resta) return [[inicio.getTime(), inicio.getTime()]];
+  while (resta > 0 && n++ < 60) {
+    const e = t < JORNADA.almocoIni ? JORNADA.almocoIni : t < JORNADA.fim ? JORNADA.fim : t + resta;
+    const leva = Math.min(resta, e - t);
+    if (leva > 0) { out.push([emData(d, t).getTime(), emData(d, t + leva).getTime()]); resta -= leva; }
+    if (resta <= 0) break;
+    if (e === JORNADA.almocoIni) t = JORNADA.almocoFim;
+    else {
+      let k = 0;
+      do d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1); while (!diaUtil(d) && k++ < 30);
+      t = JORNADA.ini;
+    }
+  }
+  return out;
 }
+const segMs = (data, durMin) => segDias(data, durMin);
+const capacidadeDia = () => (JORNADA.fim - JORNADA.ini) - (JORNADA.almocoFim - JORNADA.almocoIni);
 const fimEfetivo = (ini, dur) => { const sg = segMin(ini, dur); return sg[sg.length - 1][1]; };
 
 /* ---------- datas ---------- */
@@ -142,16 +158,27 @@ function renderAgenda() {
 
   const colunas = dias.map((dia, di) => {
     const itens = [];
+    // cada começo (o marcado e as repetições previstas) vira trechos; entram os que caem neste dia,
+    // inclusive a continuação de uma tarefa que começou num dia anterior
+    const limiteAntes = dia.getTime() - 21 * 864e5, fimDia = dia.getTime() + 864e5;
+    const partes = [];
     for (const c of S.chamados) {
       if (c.status === "cancelado") continue;
-      if (c.agendado_para && mesmoDia(new Date(c.agendado_para), dia)) itens.push({ c, ini: minDoDia(new Date(c.agendado_para)), proj: false });
-      for (const p of projecoes(c, fimVis)) if (mesmoDia(p, dia)) itens.push({ c, ini: minDoDia(p), proj: true });
-    }
-    const partes = [];
-    for (const it of itens) {
-      const sg = it.c.registrado_depois ? [[it.ini, it.ini + (it.c.trabalhado_min || it.c.duracao_min || 30)]]
-        : it.c.compromisso ? [[it.ini, it.ini + (it.c.duracao_min || 30)]] : segMin(it.ini, it.c.duracao_min || 30);
-      sg.forEach(([a, b], k) => partes.push({ ...it, inicio: it.ini, termino: sg[sg.length - 1][1], ini: a, fim: b, dur: b - a, parte: k, partes: sg.length }));
+      const comecos = [];
+      if (c.agendado_para) comecos.push([new Date(c.agendado_para), false]);
+      for (const p of projecoes(c, fimVis)) comecos.push([p, true]);
+      for (const [ini, proj] of comecos) {
+        if (ini.getTime() >= fimDia || ini.getTime() < limiteAntes) continue;
+        const dur = c.registrado_depois ? (c.trabalhado_min || c.duracao_min || 30) : (c.duracao_min || 30);
+        const sg = c.registrado_depois || c.compromisso ? [[ini.getTime(), ini.getTime() + dur * 60000]] : segDias(ini, dur);
+        sg.forEach(([a, b], k) => {
+          const da = new Date(a);
+          if (!mesmoDia(da, dia)) return;
+          const m = minDoDia(da);
+          partes.push({ c, proj, comeco: ini, inicio: minDoDia(ini), termino: minDoDia(new Date(sg[sg.length - 1][1])), fimTotal: new Date(sg[sg.length - 1][1]),
+            ini: m, fim: m + (b - a) / 60000, dur: (b - a) / 60000, parte: k, partes: sg.length, prox: sg[k + 1] ? new Date(sg[k + 1][0]) : null });
+        });
+      }
     }
     itens.length = 0; itens.push(...partes);
     itens.forEach((it) => (it.dia = dia));
@@ -217,11 +244,11 @@ function bloco(it, y) {
   const w = 100 / (it.lanes || 1);
   return `<div class="${cls}" data-id="${c.id}" ${it.proj ? "" : 'tabindex="0"'} role="button"
       style="--c:${t.cor};top:${top}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w}% - 4px)"
-      title="${esc(`#${c.id} ${titulo} (${hhmm(it.inicio)}–${hhmm(it.termino)}${it.partes > 1 ? ", com pausa no almoço" : ""})${it.proj ? ", repetição prevista" : c.auto_agendado ? ", posicionado automaticamente" : ""}`)}">
+      title="${esc(`#${c.id} ${titulo} (${hhmm(it.inicio)}–${hhmm(it.termino)}${it.partes > 1 ? (mesmoDia(it.comeco, it.fimTotal) ? ", com pausa no almoço" : ", termina " + it.fimTotal.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit" }).replace(".", "") + " " + hhmm(minDoDia(it.fimTotal))) : ""})${it.proj ? ", repetição prevista" : c.auto_agendado ? ", posicionado automaticamente" : ""}`)}">
     <div class="blk-h">${meter(c.importancia)}${!it.proj && ehAdmin() && sugestoesPendentesDe(c.id).length ? '<span class="sg-dot" title="Sugestão pendente">💬</span>' : ""}<span class="t">${c.compromisso ? "📌 " : c.status === "em_andamento" ? "▶ " : c.status === "concluido" ? "✓ " : ""}${!it.proj && ativo(c) && c.prazo_em && new Date(c.prazo_em) < new Date() ? "⏱ " : ""}${esc(titulo)}</span></div>
-    <div class="blk-s num">${it.partes > 1 ? (it.parte === 0 ? `${hhmm(it.ini)}–${hhmm(it.fim)}, continua ${hhmm(JORNADA.almocoFim)}` : `continuação até ${hhmm(it.fim)}`) : `${hhmm(it.ini)}–${hhmm(it.fim)}, ${esc(tipoNome(c))}`}${it.proj ? " 🔁" : ""}</div>
+    <div class="blk-s num">${it.partes > 1 ? (it.prox ? `${hhmm(it.ini)}–${hhmm(it.fim)}, continua ${mesmoDia(it.prox, it.dia) ? hhmm(minDoDia(it.prox)) : it.prox.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "") + " " + hhmm(minDoDia(it.prox))}` : `continuação até ${hhmm(it.fim)}`) : `${hhmm(it.ini)}–${hhmm(it.fim)}, ${esc(tipoNome(c))}`}${it.proj ? " 🔁" : ""}</div>
     ${faixaPrazo(it)}
-    ${it.proj || c.status === "concluido" || it.parte !== it.partes - 1 ? "" : '<div class="rs" aria-hidden="true"></div>'}
+    ${it.proj || c.status === "concluido" || it.parte !== it.partes - 1 || !mesmoDia(it.comeco, it.dia) ? "" : '<div class="rs" aria-hidden="true"></div>'}
   </div>`;
 }
 
@@ -307,13 +334,15 @@ document.addEventListener("pointermove", (e) => {
     dur = Math.min(dur, GRADE_FIM - D.ini);
   }
   D.dest = { dia: +alvo.col.dataset.dia, ini, dur };
-  const fimEf = fimEfetivo(ini, dur), divide = segMin(ini, dur).length > 1;
-  const fora = ini < JORNADA.ini || fimEf > JORNADA.fim || (ini >= JORNADA.almocoIni && ini < JORNADA.almocoFim) || !diaUtil(diasVisiveis()[+alvo.col.dataset.dia]);
+  const diaAlvo = diasVisiveis()[+alvo.col.dataset.dia];
+  const sgG = segDias(emData(diaAlvo, ini), dur), hojeG = sgG.filter(([a]) => mesmoDia(new Date(a), diaAlvo));
+  const fimEf = minDoDia(new Date(hojeG[hojeG.length - 1][1])) || ini + dur, divide = hojeG.length > 1, continua = sgG.length > hojeG.length;
+  const fora = ini < JORNADA.ini || ini >= JORNADA.fim || (ini >= JORNADA.almocoIni && ini < JORNADA.almocoFim) || !diaUtil(diaAlvo);
   D.ghost.classList.toggle("warn", fora);
   D.ghost.style.top = (ini - GRADE_INI) * PPM + "px";
   D.ghost.style.height = Math.max(22, (fimEf - ini) * PPM - 2) + "px";
   D.ghost.style.left = "2px"; D.ghost.style.width = "calc(100% - 4px)";
-  D.ghost.querySelector(".t").textContent = `${hhmm(ini)}–${hhmm(fimEf)}${divide ? ", pausa no almoço" : ""}${fora ? ", fora do expediente" : ""}`;
+  D.ghost.querySelector(".t").textContent = `${hhmm(ini)}–${hhmm(fimEf)}${divide ? ", pausa no almoço" : ""}${continua ? ", continua no próximo dia útil" : ""}${fora ? ", fora do expediente" : ""}`;
   if (D.ghost.parentNode !== alvo.col) alvo.col.appendChild(D.ghost);
 }, { passive: false });
 
@@ -406,10 +435,9 @@ function planejar(C, agora = new Date()) {
       while (true) {
         if (t >= JORNADA.almocoIni && t < JORNADA.almocoFim) t = JORNADA.almocoFim;
         if (t >= JORNADA.fim) break;
-        const sg = segMin(t, durMin), cabe = sg[sg.length - 1][1] <= JORNADA.fim;
+        const sg = segDias(emData(dia, t), durMin), cabe = sg[sg.length - 1][1] <= emData(dia, JORNADA.fim).getTime() || durMin > capacidadeDia();
         let mx = null;
-        for (const [x, y] of sg) {
-          const xa = emData(dia, x).getTime(), ya = emData(dia, y).getTime();
+        for (const [xa, ya] of sg) {
           for (const [o1, o2] of ocupados) if (o1 < ya && o2 > xa) mx = Math.max(mx ?? o2, o2);
         }
         if (mx == null && cabe) { achou = emData(dia, t).getTime(); break; }
