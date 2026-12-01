@@ -893,10 +893,12 @@ function viewConta() {
       <button class="btn full" id="bSenha">Trocar senha</button>
       <div id="sMsg" role="alert"></div>
     </form>
+    <div class="panel" id="aparenciaBox" style="grid-column:1 / -1;max-width:860px"></div>
     ${me.papel === "admin" ? `<form class="panel" id="jornadaBox" style="grid-column:1 / -1;max-width:860px" novalidate><h2>Horário de trabalho</h2><p>Carregando…</p></form>` : ""}
     <div class="panel" id="avisosBox" style="grid-column:1 / -1;max-width:860px"><h2>Avisos no celular</h2><p>Carregando…</p></div>
     ${me.papel === "admin" ? `<div class="panel" id="backupBox" style="grid-column:1 / -1;max-width:860px"><h2>Cópias de segurança</h2><p>Carregando…</p></div>` : ""}
   </div>`;
+  montarAparencia();
   montarSecaoAvisos();
   if (me.papel === "admin") { montarBackups(); montarJornada(); }
   $("fSenha").onsubmit = async (e) => {
@@ -977,11 +979,11 @@ function pillPrazo(c, longo = false) {
   if (c.status === "concluido") {
     if (!c.concluido_em) return "";
     const ok = new Date(c.concluido_em) <= prazo;
-    return `<span class="pill" style="--c:${ok ? "#1f9d55" : "#d92d20"}">${ok ? "✓ no prazo" : "fora do prazo"}</span>`;
+    return `<span class="pill" style="--c:${ok ? "var(--ok)" : "var(--alarme)"}">${ok ? "✓ no prazo" : "fora do prazo"}</span>`;
   }
   if (!ativo(c)) return "";
   const resta = prazo - Date.now();
-  if (resta < 0) return `<span class="pill" style="--c:#d92d20" title="Prazo: ${CH.fmt(prazo)}">⏱ ${longo ? "estourado há " : "atrasado "}${duracao(-resta)}</span>`;
+  if (resta < 0) return `<span class="pill" style="--c:var(--alarme)" title="Prazo: ${CH.fmt(prazo)}">⏱ ${longo ? "estourado há " : "atrasado "}${duracao(-resta)}</span>`;
   const total = prazo - new Date(c.criado_em);
   if (resta < Math.max(2 * 3600e3, total * 0.25)) return `<span class="pill" style="--c:#c98a00" title="Prazo: ${CH.fmt(prazo)}">⏱ vence em ${duracao(resta)}</span>`;
   return longo ? `<span class="pill" style="--c:#566170">faltam ${duracao(resta)}</span>` : "";
@@ -1103,4 +1105,38 @@ async function montarJornada() {
     await carregarJornada();
     msg(`Salvo: expediente das ${v("jIni")} às ${v("jFim")}, almoço das ${v("jAlmIni")} às ${v("jAlmFim")}.`, true);
   };
+}
+
+/* ================= aparência (Minha conta, todos) ================= */
+TEMA.paleta();
+function montarAparencia() {
+  const box = $("aparenciaBox"); if (!box) return;
+  const temas = [
+    ["auto", "Automático", "Segue o aparelho"],
+    ["claro", "Claro", "Fundo branco"],
+    ["escuro", "Escuro", "Para pouca luz"],
+    ["chiclete", "Bola de chiclete", "Rosa, cobalto e creme"],
+    ["club", "Club", "Azul elétrico e limão"],
+    ["magic", "Magic", "Roxo e azul-claro"],
+  ];
+  const a = TEMA.ler();
+  const mini = (k) => `<span class="tema-mini${k === "auto" ? " dupla" : ""}" ${k === "auto" ? "" : `data-tema="${k}"`} aria-hidden="true">
+      <span class="t-bar"><i></i><b></b></span>
+      <span class="t-body"><span class="t-card"><span class="t-l"></span><span class="t-l m"></span><span class="t-b"></span></span></span></span>`;
+  const amostra = Object.entries(CH.importancia).map(([, i]) => `<span style="--c:${i.cor}">${i.nome}</span>`).join("");
+  box.innerHTML = `
+    <h2>Aparência</h2>
+    <p style="color:var(--muted);margin:-6px 0 14px;font-size:.92rem">Fica salva neste aparelho. As cores de urgência e de tipo continuam as mesmas em todos os modos.</p>
+    <fieldset class="temas"><legend class="hidden">Modo de cor</legend>
+      ${temas.map(([k, nome, sub]) => `<label class="tema-op"><input type="radio" name="tema" value="${k}" ${a.tema === k ? "checked" : ""} />${mini(k)}<span class="t-nome">${nome}<small>${sub}</small></span></label>`).join("")}
+    </fieldset>
+    <label class="dalt"><input type="checkbox" id="aDalt" ${a.cores === "daltonismo" ? "checked" : ""} />
+      <span><b>Cores para daltonismo</b><small>Troca vermelho e verde por azul e laranja nas urgências, prazos e avisos. Funciona com qualquer modo.</small>
+      <span class="amostra" id="aAmostra">${amostra}</span></span></label>`;
+  const salvar = () => {
+    TEMA.salvar({ tema: box.querySelector('input[name="tema"]:checked').value, cores: $("aDalt").checked ? "daltonismo" : "normal" });
+    $("aAmostra").innerHTML = Object.entries(CH.importancia).map(([, i]) => `<span style="--c:${i.cor}">${i.nome}</span>`).join("");
+  };
+  box.querySelectorAll('input[name="tema"]').forEach((r) => (r.onchange = salvar));
+  $("aDalt").onchange = salvar;
 }
