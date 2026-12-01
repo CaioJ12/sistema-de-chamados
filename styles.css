@@ -73,9 +73,43 @@
   --capa-fundo: radial-gradient(ellipse at 100% 0%, #8f5bff99, transparent 60%), radial-gradient(ellipse at 0% 100%, #8bd3ff40, transparent 55%);
   color-scheme: dark;
 }
+/* Jardim: verde-musgo emoldura, sálvia clara acalma o fundo, mostarda chama para a ação */
+[data-tema="jardim"] {
+  --bg: #f2f5ee; --surface: #ffffff; --sunk: #f7f9f4; --ink: #1c2b20; --ink-2: #33483a; --muted: #5b6e60;
+  --line: #d5dfd2; --line-2: #e6ece3; --focus: #2f5d3a;
+  --acao: #e3b505; --acao-ink: #1c2b20;
+  --barra: #2f5d3a; --barra-ink: #ffffff; --barra-muted: #cfe0d2; --barra-linha: #2f5d3a; --barra-marca: #e3b505; --barra-ativo: #ffffff;
+  --avatar: #e3b505; --avatar-ink: #1c2b20;
+  --capa: #2f5d3a; --capa-ink: #ffffff; --capa-muted: #cfe0d2; --capa-marca: #e3b505;
+  --capa-fundo: radial-gradient(ellipse 60% 40% at 100% 100%, #e3b50526, transparent 70%), radial-gradient(ellipse 50% 35% at 0% 0%, #ffffff14, transparent 70%);
+  color-scheme: light;
+}
+[data-tema="jardim"] .btn:not(.quiet):not(.danger):not(.go):not(.stop):not(.emph) { border-color: #c79e00; }
+/* Fliperama: laranja de gabinete de arcade, petróleo de tela CRT, amarelo de ficha */
+[data-tema="fliperama"] {
+  --bg: #0e2a2f; --surface: #143a40; --sunk: #113238; --ink: #e8fff9; --ink-2: #c3ece2; --muted: #8fc2b6;
+  --line: #24555c; --line-2: #1b464d; --focus: #ffd23f; --err: #ff9a8a; --ok: #7ee8b4;
+  --acao: #ffd23f; --acao-ink: #20110a;
+  --barra: #ff6f3c; --barra-ink: #20110a; --barra-muted: #4a1e0c; --barra-linha: #e85a28; --barra-marca: #ffd23f; --barra-ativo: #20110a;
+  --avatar: #20110a; --avatar-ink: #ffd23f;
+  --capa: #ff6f3c; --capa-ink: #20110a; --capa-muted: #3d1708; --capa-marca: #ffd23f;
+  --capa-fundo: repeating-linear-gradient(0deg, #20110a10 0 2px, transparent 2px 6px);
+  color-scheme: dark;
+}
+/* Grafite: grafite de terno, papel cinza-azulado e vinho só onde se decide */
+[data-tema="grafite"] {
+  --bg: #edf0f4; --surface: #ffffff; --sunk: #f5f7fa; --ink: #1b1d2e; --ink-2: #3b3f55; --muted: #5f6479;
+  --line: #d6dbe3; --line-2: #e7eaef; --focus: #8d1b3d;
+  --acao: #8d1b3d; --acao-ink: #ffffff;
+  --barra: #2b2d42; --barra-ink: #ffffff; --barra-muted: #b9bccc; --barra-linha: #2b2d42; --barra-marca: #c9476b; --barra-ativo: #ffffff;
+  --avatar: #8d1b3d; --avatar-ink: #ffffff;
+  --capa: #2b2d42; --capa-ink: #ffffff; --capa-muted: #b9bccc; --capa-marca: #c9476b;
+  --capa-fundo: linear-gradient(90deg, transparent calc(100% - 6px), #8d1b3d calc(100% - 6px));
+  color-scheme: light;
+}
 /* Daltonismo: troca o par vermelho/verde pelo eixo azul/laranja, que continua distinto em deuteranopia e protanopia */
 [data-cores="daltonismo"] { --alarme: #d55e00; --err: #c25400; --ok: #2e7bcf; }
-[data-cores="daltonismo"][data-tema="chiclete"], [data-cores="daltonismo"][data-tema="magic"] { --err: #ffb27a; --ok: #9fd0ff; }
+[data-cores="daltonismo"][data-tema="chiclete"], [data-cores="daltonismo"][data-tema="magic"], [data-cores="daltonismo"][data-tema="fliperama"] { --err: #ffb27a; --ok: #9fd0ff; }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body { font-family: var(--font); font-size: 16px; line-height: 1.5; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }

@@ -1118,6 +1118,9 @@ function montarAparencia() {
     ["chiclete", "Bola de chiclete", "Rosa, cobalto e creme"],
     ["club", "Club", "Azul elétrico e limão"],
     ["magic", "Magic", "Roxo e azul-claro"],
+    ["jardim", "Jardim", "Musgo, sálvia e mostarda"],
+    ["fliperama", "Fliperama", "Laranja, petróleo e amarelo"],
+    ["grafite", "Grafite", "Grafite, cinza e vinho"],
   ];
   const a = TEMA.ler();
   const mini = (k) => `<span class="tema-mini${k === "auto" ? " dupla" : ""}" ${k === "auto" ? "" : `data-tema="${k}"`} aria-hidden="true">
