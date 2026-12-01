@@ -109,19 +109,7 @@
   --capa-fundo: linear-gradient(90deg, transparent calc(100% - 6px), #8d1b3d calc(100% - 6px));
   color-scheme: light;
 }
-/* ---------- modos ilustrados (estampa em aquarela no fundo e no login; cartões lisos para o texto) ---------- */
-/* Bolhas de sabão: água-marinha, lilás e rosa; azul-ardósia segura a leitura */
-[data-tema="bolhas"] {
-  --bg: #f3f8fc; --surface: #ffffff; --sunk: #f6fafd; --ink: #1e2b3a; --ink-2: #34485e; --muted: #566577;
-  --line: #d6e2ec; --line-2: #e7eef4; --focus: #2f5f80;
-  --acao: #f49ac1; --acao-ink: #1e2b3a;
-  --barra: #2f5f80; --barra-ink: #ffffff; --barra-muted: #cfe2f0; --barra-linha: #2f5f80; --barra-marca: #f7b6cf; --barra-ativo: #ffffff;
-  --avatar: #f49ac1; --avatar-ink: #1e2b3a;
-  --capa: #e6f1f8; --capa-ink: #1e2b3a; --capa-muted: #3c4f63; --capa-marca: #2f5f80;
-  --arte: linear-gradient(#f3f8fca6, #f3f8fca6), url("arte/bolhas.svg") 0 0 / 560px;
-  --capa-fundo: linear-gradient(to bottom, #e6f1f8 0 64px, #e6f1f800 150px), linear-gradient(to top, #e6f1f8 0 34%, #e6f1f800 62%), url("arte/bolhas.svg") 0 0 / 640px;
-  color-scheme: light;
-}
+/* ---------- modo ilustrado (estampa em aquarela no fundo e no login; cartões lisos para o texto) ---------- */
 /* Pomar: laranja de fruta madura, verde de folha e o branco quente da flor */
 [data-tema="pomar"] {
   --bg: #fff9f0; --surface: #ffffff; --sunk: #fffcf6; --ink: #2a1a0c; --ink-2: #4a3520; --muted: #6e5a44;
@@ -134,23 +122,9 @@
   --capa-fundo: linear-gradient(to bottom, #fff1de 0 64px, #fff1de00 150px), linear-gradient(to top, #fff1de 0 34%, #fff1de00 62%), url("arte/laranjas.svg") 0 0 / 640px;
   color-scheme: light;
 }
-/* Revoada: céu de fim de tarde, andorinhas em azul-marinho e um sol âmbar nos botões */
-[data-tema="revoada"] {
-  --bg: #eef3f9; --surface: #ffffff; --sunk: #f5f8fc; --ink: #1b2540; --ink-2: #33406a; --muted: #56617c;
-  --line: #d4dcea; --line-2: #e6ebf3; --focus: #2c3e66;
-  --acao: #f2b544; --acao-ink: #1b2540;
-  --barra: #2c3e66; --barra-ink: #ffffff; --barra-muted: #c4cfe6; --barra-linha: #2c3e66; --barra-marca: #f2b544; --barra-ativo: #f2b544;
-  --avatar: #f2b544; --avatar-ink: #1b2540;
-  --capa: #dce8f5; --capa-ink: #1b2540; --capa-muted: #3a4766; --capa-marca: #2c3e66;
-  --arte: linear-gradient(#eef3f9a6, #eef3f9a6), url("arte/passaros.svg") 0 0 / 560px;
-  --capa-fundo: linear-gradient(to bottom, #dce8f5 0 64px, #dce8f500 150px), linear-gradient(to top, #dce8f5 0 34%, #dce8f500 62%), url("arte/passaros.svg") 0 0 / 640px;
-  color-scheme: light;
-}
-[data-tema="bolhas"] .btn:not(.quiet):not(.danger):not(.go):not(.stop):not(.emph),
-[data-tema="revoada"] .btn:not(.quiet):not(.danger):not(.go):not(.stop):not(.emph) { border-color: var(--acao-ink); }
 /* o título da página fica sobre a estampa: um véu do fundo atrás garante a leitura */
-[data-tema="bolhas"] .page-h, [data-tema="pomar"] .page-h, [data-tema="revoada"] .page-h { background: color-mix(in srgb, var(--bg) 82%, transparent); border-radius: var(--r-md); padding: 6px 10px; margin-left: -10px; margin-right: -10px; }
-[data-tema="bolhas"] .views, [data-tema="pomar"] .views, [data-tema="revoada"] .views { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 8px; }
+[data-tema="pomar"] .page-h { background: color-mix(in srgb, var(--bg) 82%, transparent); border-radius: var(--r-md); padding: 6px 10px; margin-left: -10px; margin-right: -10px; }
+[data-tema="pomar"] .views { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 8px; }
 
 /* Daltonismo: troca o par vermelho/verde pelo eixo azul/laranja, que continua distinto em deuteranopia e protanopia */
 [data-cores="daltonismo"] { --alarme: #d55e00; --err: #c25400; --ok: #2e7bcf; }

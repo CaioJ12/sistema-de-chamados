@@ -1121,9 +1121,7 @@ function montarAparencia() {
     ["jardim", "Jardim", "Musgo, sálvia e mostarda"],
     ["fliperama", "Fliperama", "Laranja, petróleo e amarelo"],
     ["grafite", "Grafite", "Grafite, cinza e vinho"],
-    ["bolhas", "Bolhas de sabão", "Ilustrado em aquarela"],
     ["pomar", "Pomar", "Laranjas em aquarela"],
-    ["revoada", "Revoada", "Andorinhas em aquarela"],
   ];
   const a = TEMA.ler();
   const mini = (k) => `<span class="tema-mini${k === "auto" ? " dupla" : ""}" ${k === "auto" ? "" : `data-tema="${k}"`} aria-hidden="true">
