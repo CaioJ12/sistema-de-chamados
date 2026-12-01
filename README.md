@@ -35,6 +35,8 @@ A aba Histórico mostra o oposto da agenda: em vez do que estava previsto, mostr
 
 A agenda também avisa: no início do expediente chega um resumo do dia no celular (quantas tarefas, quantas urgentes, a primeira do dia e os prazos que vencem), 10 minutos antes de cada tarefa ou compromisso chega um lembrete, e 30 minutos antes de um prazo vencer chega um alerta.
 
+A aba Indicadores (administradora, gerência e diretoria) mostra, para os últimos 30 ou 90 dias, este mês ou o mês passado: a porcentagem de chamados concluídos dentro do prazo, o tempo da abertura à conclusão (mediana), a nota das avaliações, as horas trabalhadas de fato e quantos estão em aberto, com gráficos por semana, por tipo e por setor. Cada gráfico tem a opção de ver os números em tabela.
+
 Em Minha conta, cada pessoa escolhe a aparência do sistema naquele aparelho: automático, claro, escuro ou um dos sete modos de cor (Bola de chiclete, Club, Magic, Jardim, Fliperama, Grafite e Pomar, este ilustrado em aquarela). Há também uma opção de cores para daltonismo, que troca vermelho e verde por azul e laranja nas urgências e nos prazos e funciona junto com qualquer modo.
 
 Nem tudo o que se faz num dia vira chamado. Pelo botão "＋ Atividade feita", a administradora lança depois algo que já fez, como "Limpei o escritório, das 16:10 às 16:55". Essa atividade aparece listrada na agenda e no histórico, para não se confundir com o tempo cronometrado, e o histórico do chamado ganha a tag "Editado manualmente" com o dia e a hora do lançamento. O banco só aceita lançamentos no passado, com no máximo 12 horas, e eles não disparam aviso de chamado novo.

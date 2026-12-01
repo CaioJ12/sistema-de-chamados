@@ -123,8 +123,8 @@ const ehAdmin = () => S.me?.papel === "admin";
 const podeVerAgenda = () => ehAdmin() || CH.cargosAgenda.includes(S.me?.cargo);
 function montarNav() {
   const itens = ehAdmin()
-    ? [["agenda", "Agenda"], ["historico", "Histórico"], ["painel", "Lista"], ["novo", "Novo chamado"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]]
-    : podeVerAgenda() ? [["agenda", "Agenda"], ["historico", "Histórico"], ["novo", "Novo chamado"], ["meus", "Meus chamados"], ["conta", "Minha conta"]]
+    ? [["agenda", "Agenda"], ["historico", "Histórico"], ["painel", "Lista"], ["indicadores", "Indicadores"], ["novo", "Novo chamado"], ["pessoas", "Pessoas"], ["conta", "Minha conta"]]
+    : podeVerAgenda() ? [["agenda", "Agenda"], ["historico", "Histórico"], ["indicadores", "Indicadores"], ["novo", "Novo chamado"], ["meus", "Meus chamados"], ["conta", "Minha conta"]]
     : [["novo", "Novo chamado"], ["meus", "Meus chamados"], ["conta", "Minha conta"]];
   $("nav").innerHTML = itens.map(([k, n]) => `<button data-v="${k}">${n}</button>`).join("");
   $("nav").onclick = (e) => { const b = e.target.closest("button"); if (b) ir(b.dataset.v); };
@@ -134,8 +134,8 @@ function ir(v) {
   S.view = v;
   [...$("nav").children].forEach((b) => b.dataset.v === v ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   fecharFicha();
-  if (!ehAdmin() && !["novo", "conta", "meus"].concat(podeVerAgenda() ? ["agenda", "historico"] : []).includes(v)) v = S.view = "novo";
-  ({ novo: viewNovo, painel: viewPainel, pessoas: viewPessoas, agenda: viewAgenda, conta: viewConta, historico: viewHistorico, meus: viewMeus })[v]();
+  if (!ehAdmin() && !["novo", "conta", "meus"].concat(podeVerAgenda() ? ["agenda", "historico", "indicadores"] : []).includes(v)) v = S.view = "novo";
+  ({ novo: viewNovo, painel: viewPainel, pessoas: viewPessoas, agenda: viewAgenda, conta: viewConta, historico: viewHistorico, meus: viewMeus, indicadores: viewIndicadores })[v]();
   window.scrollTo(0, 0);
 }
 
