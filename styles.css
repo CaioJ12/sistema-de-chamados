@@ -118,8 +118,8 @@
   --barra: #e8751a; --barra-ink: #2a1405; --barra-muted: #4d2408; --barra-linha: #d4660f; --barra-marca: #3e7a35; --barra-ativo: #2a1405;
   --avatar: #3e7a35; --avatar-ink: #ffffff;
   --capa: #fff1de; --capa-ink: #2a1405; --capa-muted: #5a3a1c; --capa-marca: #e8751a;
-  --arte: linear-gradient(#fff9f0a6, #fff9f0a6), url("arte/laranjas.svg") 0 0 / 560px;
-  --capa-fundo: linear-gradient(to bottom, #fff1de 0 64px, #fff1de00 150px), linear-gradient(to top, #fff1de 0 34%, #fff1de00 62%), url("arte/laranjas.svg") 0 0 / 640px;
+  --arte: linear-gradient(#fff9f0a6, #fff9f0a6), url("arte/laranjas.svg?v=2") 0 0 / 1000px;
+  --capa-fundo: linear-gradient(to bottom, #fff1dee6 0 56px, #fff1de00 120px), linear-gradient(to top, #fff1def2 0 24%, #fff1de00 46%), url("arte/laranjas.svg?v=2") -40px 40px / 1000px;
   color-scheme: light;
 }
 /* o título da página fica sobre a estampa: um véu do fundo atrás garante a leitura */
