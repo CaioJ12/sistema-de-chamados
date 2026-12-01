@@ -8,7 +8,18 @@ const JORNADA = {
   almocoFim: 12 * 60 + 40, // 12:40
   diasUteis: [1, 2, 3, 4, 5],
 };
-const GRADE_INI = 7 * 60, GRADE_FIM = 17 * 60 + 30, PPM = 1.3, PASSO = 5;
+let GRADE_INI = 7 * 60, GRADE_FIM = 17 * 60 + 30;
+const PPM = 1.3, PASSO = 5;
+// horário de trabalho salvo em Minha conta (vem do banco); a grade cresce se o expediente passar de 07:00–17:30
+const paraMin = (t) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + (m || 0); };
+async function carregarJornada() {
+  const { data } = await sb.rpc("jornada");
+  const j = Array.isArray(data) ? data[0] : data;
+  if (!j) return;
+  Object.assign(JORNADA, { ini: paraMin(j.ini), fim: paraMin(j.fim), almocoIni: paraMin(j.almoco_ini), almocoFim: paraMin(j.almoco_fim) });
+  GRADE_INI = Math.min(7 * 60, Math.floor((JORNADA.ini - 30) / 60) * 60);
+  GRADE_FIM = Math.max(17 * 60 + 30, Math.ceil((JORNADA.fim + 20) / 30) * 30);
+}
 const AG = { modo: matchMedia("(max-width: 760px)").matches ? "dia" : "semana", ref: new Date() };
 const pesoImp = { urgente: 0, alta: 1, media: 2, baixa: 3 };
 

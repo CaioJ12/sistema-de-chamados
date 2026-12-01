@@ -427,6 +427,7 @@ async function viewPainel() {
 async function carregarPainel() {
   const { data, error } = await sb.from("chamados").select("*").order("criado_em", { ascending: false }).limit(3000);
   if (error) { $("lista").innerHTML = `<div class="empty">${esc(error.message)}</div>`; return; }
+  if (podeVerAgenda()) await carregarJornada();
   S.chamados = data; reaplicarSobre(); await carregarSugestoes();
   if (podeVerAgenda()) {
     const { data: ss } = await sb.from("chamado_sessoes").select("*").gte("inicio", new Date(Date.now() - 70 * 864e5).toISOString()).order("inicio").limit(5000);
@@ -892,11 +893,12 @@ function viewConta() {
       <button class="btn full" id="bSenha">Trocar senha</button>
       <div id="sMsg" role="alert"></div>
     </form>
+    ${me.papel === "admin" ? `<form class="panel" id="jornadaBox" style="grid-column:1 / -1;max-width:860px" novalidate><h2>Horário de trabalho</h2><p>Carregando…</p></form>` : ""}
     <div class="panel" id="avisosBox" style="grid-column:1 / -1;max-width:860px"><h2>Avisos no celular</h2><p>Carregando…</p></div>
     ${me.papel === "admin" ? `<div class="panel" id="backupBox" style="grid-column:1 / -1;max-width:860px"><h2>Cópias de segurança</h2><p>Carregando…</p></div>` : ""}
   </div>`;
   montarSecaoAvisos();
-  if (me.papel === "admin") montarBackups();
+  if (me.papel === "admin") { montarBackups(); montarJornada(); }
   $("fSenha").onsubmit = async (e) => {
     e.preventDefault();
     const msg = (t, ok) => ($("sMsg").innerHTML = `<div class="alert ${ok ? "ok" : "err"}">${esc(t)}</div>`);
@@ -1070,5 +1072,35 @@ async function montarBackups() {
     if (r.error) { $("bkAgora").disabled = false; $("bkAgora").textContent = "Gerar cópia agora"; return ($("bkMsg").innerHTML = `<div class="alert err">${esc(r.error)}</div>`); }
     toast("Cópia gerada: " + r.arquivo);
     montarBackups();
+  };
+}
+
+/* ================= horário de trabalho (Minha conta, admin) ================= */
+async function montarJornada() {
+  const box = $("jornadaBox"); if (!box) return;
+  await carregarJornada();
+  const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  box.innerHTML = `
+    <h2>Horário de trabalho</h2>
+    <p style="color:var(--muted);margin:-6px 0 14px;font-size:.92rem">Vale para a agenda: encaixe automático, divisão no almoço, grade da agenda, resumo do dia (chega no início do expediente) e passagem das pendências (2 minutos depois do fim). Os chamados já marcados não mudam de lugar.</p>
+    <div class="jornada-grid">
+      <label class="field"><span>Início do expediente</span><input class="input" type="time" id="jIni" value="${hm(JORNADA.ini)}" /></label>
+      <label class="field"><span>Início do almoço</span><input class="input" type="time" id="jAlmIni" value="${hm(JORNADA.almocoIni)}" /></label>
+      <label class="field"><span>Fim do almoço</span><input class="input" type="time" id="jAlmFim" value="${hm(JORNADA.almocoFim)}" /></label>
+      <label class="field"><span>Fim do expediente</span><input class="input" type="time" id="jFim" value="${hm(JORNADA.fim)}" /></label>
+    </div>
+    <div class="inline"><button class="btn sm" id="jSalvar">Salvar horário</button></div>
+    <div id="jMsg" role="alert"></div>`;
+  box.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = (id) => $(id).value;
+    const msg = (t, ok) => ($("jMsg").innerHTML = `<div class="alert ${ok ? "ok" : "err"}">${esc(t)}</div>`);
+    if (!v("jIni") || !v("jFim") || !v("jAlmIni") || !v("jAlmFim")) return msg("Preencha os quatro horários.");
+    $("jSalvar").disabled = true;
+    const { error } = await sb.rpc("salvar_jornada", { p_ini: v("jIni"), p_fim: v("jFim"), p_almoco_ini: v("jAlmIni"), p_almoco_fim: v("jAlmFim") });
+    $("jSalvar").disabled = false;
+    if (error) return msg(error.message);
+    await carregarJornada();
+    msg(`Salvo: expediente das ${v("jIni")} às ${v("jFim")}, almoço das ${v("jAlmIni")} às ${v("jAlmFim")}.`, true);
   };
 }

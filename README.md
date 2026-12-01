@@ -20,20 +20,20 @@ O sistema tem três tipos de acesso, e a diferença entre eles é o que mais pes
 
 ## As regras da agenda
 
-O expediente configurado é de segunda a sexta, das 07:30 às 17:08, com almoço das 11:40 às 12:40. Algumas regras saíram do uso real e valem a pena explicar:
+O expediente padrão é de segunda a sexta, das 07:30 às 17:08, com almoço das 11:40 às 12:40. A administradora muda esses horários em Minha conta, e tudo passa a segui-los: a grade, o encaixe automático, a divisão no almoço, o resumo da manhã e a passagem das pendências no fim do dia. Algumas regras saíram do uso real e valem a pena explicar:
 
 - Um chamado posto "na fila" vai direto para o primeiro horário livre. Se não couber no dia, vai para o próximo dia útil.
 - Se alguém escolhe um horário que já está ocupado e o pedido novo é mais urgente, ele fica com o horário e o anterior é remanejado sozinho. Se a urgência for igual ou menor, o site pergunta se a pessoa quer escolher outro horário ou entrar no vago mais próximo.
 - Uma atividade que começa antes do almoço e não termina até 11:40 é dividida: para no almoço e continua às 12:40.
 - Feriados, folgas e fins de semana são pulados pelo encaixe automático, pelas repetições e pela passagem de pendências.
-- Às 17:10 de cada dia útil, uma rotina no banco pausa o que ficou em andamento (guardando o tempo já trabalhado) e passa tudo que não foi concluído para o primeiro horário livre do próximo dia útil.
+- Dois minutos depois do fim do expediente, em cada dia útil, uma rotina no banco pausa o que ficou em andamento (guardando o tempo já trabalhado) e passa tudo que não foi concluído para o primeiro horário livre do próximo dia útil.
 - "Organizar por relevância" reencaixa a fila do mais urgente para o menos urgente, sem tocar no que foi posicionado à mão, no que tem data escolhida por quem pediu e nas tarefas que se repetem.
 - Compromissos (reunião, ida ao banco, consulta) bloqueiam o horário. Ninguém é encaixado ali, e o que já estava naquele intervalo é remanejado para o próximo horário livre. Um compromisso pode se repetir toda semana, todo dia útil ou todo mês.
 - Cada chamado tem prazo pela urgência: urgente em 2 horas, alta em 1 dia, média em 3 dias e baixa em 7 dias, contados da abertura. Se a tarefa passa do prazo, ela continua na agenda, mas o trecho depois do prazo fica vermelho, com uma linha na hora em que venceu e quanto passou. A lista tem as visões "Prazo estourado" e "Prazo vence hoje", e o Excel diz se cada chamado foi concluído dentro do prazo.
 
 A aba Histórico mostra o oposto da agenda: em vez do que estava previsto, mostra o que aconteceu. Cada bloco colorido é um trecho real de trabalho, de quando alguém clicou em Iniciar ou Retomar até Pausar ou Finalizar. Duas tarefas feitas ao mesmo tempo aparecem lado a lado, e o topo mostra as horas trabalhadas na semana e a média das avaliações.
 
-A agenda também avisa: às 07:30 chega um resumo do dia no celular (quantas tarefas, quantas urgentes, a primeira do dia e os prazos que vencem), 10 minutos antes de cada tarefa ou compromisso chega um lembrete, e 30 minutos antes de um prazo vencer chega um alerta.
+A agenda também avisa: no início do expediente chega um resumo do dia no celular (quantas tarefas, quantas urgentes, a primeira do dia e os prazos que vencem), 10 minutos antes de cada tarefa ou compromisso chega um lembrete, e 30 minutos antes de um prazo vencer chega um alerta.
 
 Nem tudo o que se faz num dia vira chamado. Pelo botão "＋ Atividade feita", a administradora lança depois algo que já fez, como "Limpei o escritório, das 16:10 às 16:55". Essa atividade aparece listrada na agenda e no histórico, para não se confundir com o tempo cronometrado, e o histórico do chamado ganha a tag "Editado manualmente" com o dia e a hora do lançamento. O banco só aceita lançamentos no passado, com no máximo 12 horas, e eles não disparam aviso de chamado novo.
 
@@ -115,11 +115,11 @@ Leva uns 20 minutos. Você vai precisar de uma conta gratuita no Supabase e de a
 
 ## Personalizando
 
-- **Horário de trabalho e almoço**: em `agenda.js` (constante `JORNADA`) e nas funções `segmentos` e `proximo_horario_livre` do `schema.sql`. Os dois lugares precisam ter os mesmos horários.
+- **Horário de trabalho e almoço**: pela tela, em Minha conta → Horário de trabalho. Os valores ficam na conta do administrador (colunas `expediente_*` e `almoco_*` de `perfis`), pensando no dia em que cada pessoa tiver a própria agenda.
 - **Cargos e quem vê a agenda**: `cargos` e `cargosAgenda` em `config.js`, a restrição `perfis_cargo_check` e a função `pode_ver_agenda` no banco.
 - **Tipos de chamado e cores**: o objeto `CH` em `config.js` e a restrição de `tipo` na tabela `chamados`.
 - **Prazos por urgência**: a tabela `prazos` (horas de cada nível). Mudar ali já vale para os chamados novos.
-- **Horários das rotinas** (fim do dia, resumo, lembretes, cópia semanal): as linhas `cron.schedule` do `schema.sql`, em UTC.
+- **Rotinas**: o resumo e o fim do dia seguem o horário de trabalho sozinhos. A cópia semanal e a janela em que a rotina de 5 minutos roda ficam nas linhas `cron.schedule` do `schema.sql`, em UTC.
 
 ## Limitações conhecidas
 

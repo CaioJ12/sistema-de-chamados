@@ -6,8 +6,8 @@
 --  (ajustar "url_avisos" e publicar as funções).
 --
 --  Fuso horário de trabalho: America/Sao_Paulo.
---  Expediente: 07:30–17:08, almoço 11:40–12:40, seg a sex.
---  (Para mudar, procure por esses horários nas funções abaixo.)
+--  Expediente padrão: 07:30–17:08, almoço 11:40–12:40, seg a sex.
+--  (O administrador muda o horário em Minha conta → Horário de trabalho.)
 -- =====================================================================
 
 create extension if not exists pg_net;
@@ -25,6 +25,11 @@ create table public.perfis (
   email text,
   papel text not null default 'solicitante' check (papel in ('solicitante','admin')),
   situacao text not null default 'pendente' check (situacao in ('pendente','ativo','bloqueado')),
+  -- horário de trabalho (Minha conta). Hoje a agenda usa o do administrador mais antigo
+  expediente_ini time not null default '07:30',
+  expediente_fim time not null default '17:08',
+  almoco_ini time not null default '11:40',
+  almoco_fim time not null default '12:40',
   criado_em timestamptz not null default now()
 );
 
@@ -180,6 +185,36 @@ as $$ select exists (select 1 from public.perfis p where p.id = (select auth.uid
 create or replace function public.existe_admin() returns boolean language sql stable security definer set search_path = ''
 as $$ select exists (select 1 from public.perfis where papel = 'admin') $$;
 
+-- Horário de trabalho que a agenda usa: o da conta dona da agenda (o administrador mais antigo)
+create or replace function public.jornada()
+returns table (ini time, fim time, almoco_ini time, almoco_fim time)
+language sql stable security definer set search_path = ''
+as $$
+  select * from (
+    select p.expediente_ini, p.expediente_fim, p.almoco_ini, p.almoco_fim from public.perfis p
+    where p.papel = 'admin' and p.situacao = 'ativo' order by p.criado_em limit 1
+  ) x
+  union all
+  select time '07:30', time '17:08', time '11:40', time '12:40'
+  where not exists (select 1 from public.perfis where papel = 'admin' and situacao = 'ativo')
+$$;
+
+create or replace function public.salvar_jornada(p_ini time, p_fim time, p_almoco_ini time, p_almoco_fim time)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare dono uuid := (select id from public.perfis where papel = 'admin' and situacao = 'ativo' order by criado_em limit 1);
+begin
+  if not public.is_admin() then raise exception 'Apenas o administrador muda o horário de trabalho.'; end if;
+  if p_ini is null or p_fim is null or p_almoco_ini is null or p_almoco_fim is null then raise exception 'Preencha os quatro horários.'; end if;
+  if not (p_ini < p_almoco_ini and p_almoco_ini < p_almoco_fim and p_almoco_fim < p_fim) then
+    raise exception 'A ordem precisa ser: início do expediente, início do almoço, fim do almoço, fim do expediente.';
+  end if;
+  if p_almoco_fim - p_almoco_ini > interval '3 hours' then raise exception 'O almoço pode ter no máximo 3 horas.'; end if;
+  if p_fim - p_ini < interval '2 hours' then raise exception 'O expediente precisa ter pelo menos 2 horas.'; end if;
+  if p_fim > time '20:30' or p_ini < time '06:00' then raise exception 'O expediente precisa ficar entre 06:00 e 20:30.'; end if;
+  update public.perfis set expediente_ini = p_ini, expediente_fim = p_fim, almoco_ini = p_almoco_ini, almoco_fim = p_almoco_fim where id = dono;
+end $$;
+
 -- Dia de trabalho = seg a sex e fora da lista de feriados/folgas
 create or replace function public.dia_util(p_dia date) returns boolean language sql stable security definer set search_path = ''
 as $$ select extract(isodow from p_dia) <= 5 and not exists (select 1 from public.dias_sem_expediente d where d.data = p_dia) $$;
@@ -223,13 +258,13 @@ end $$;
 
 -- Partes reais de uma atividade: se cruza o almoço, pausa às 11:40 e continua às 12:40
 create or replace function public.segmentos(p_ini timestamptz, p_dur int)
-returns table (ini timestamptz, fim timestamptz) language plpgsql immutable set search_path = ''
+returns table (ini timestamptz, fim timestamptz) language plpgsql stable set search_path = ''
 as $$
 declare
   tz text := 'America/Sao_Paulo';
   d date := (p_ini at time zone tz)::date;
-  li timestamptz := (d + time '11:40') at time zone tz;
-  lf timestamptz := (d + time '12:40') at time zone tz;
+  li timestamptz := (d + (select j.almoco_ini from public.jornada() j)) at time zone tz;
+  lf timestamptz := (d + (select j.almoco_fim from public.jornada() j)) at time zone tz;
   f timestamptz := p_ini + make_interval(mins => p_dur);
 begin
   if p_ini < li and f > li then
@@ -313,16 +348,17 @@ declare
   inicio timestamptz := public.arred5(greatest(p_desde, now()));
   dia date := (inicio at time zone tz)::date;
   t timestamptz; dini timestamptz; dfim timestamptz; li timestamptz; lf timestamptz;
-  mx timestamptz; s record; k int; i int; ok boolean;
+  mx timestamptz; s record; k int; i int; ok boolean; jj record;
 begin
+  select * into jj from public.jornada();
   select array_agg(o.ini), array_agg(o.fim) into ini_arr, fim_arr
   from public.ocupacoes(inicio, inicio + interval '70 days', p_ignorar) o;
   for k in 0..60 loop
     continue when not public.dia_util(dia + k);
-    dini := ((dia + k) + time '07:30') at time zone tz;
-    dfim := ((dia + k) + time '17:08') at time zone tz;
-    li   := ((dia + k) + time '11:40') at time zone tz;
-    lf   := ((dia + k) + time '12:40') at time zone tz;
+    dini := ((dia + k) + jj.ini) at time zone tz;
+    dfim := ((dia + k) + jj.fim) at time zone tz;
+    li   := ((dia + k) + jj.almoco_ini) at time zone tz;
+    lf   := ((dia + k) + jj.almoco_fim) at time zone tz;
     t := greatest(dini, inicio);
     loop
       if t >= li and t < lf then t := lf; end if;      -- não começa durante o almoço
@@ -611,7 +647,7 @@ create or replace function public.registrar_atividade_feita(
   p_descricao text, p_tipo text, p_inicio timestamptz, p_fim timestamptz,
   p_tipo_outro text default null, p_importancia text default 'media'
 ) returns bigint language plpgsql security definer set search_path = ''
-as $
+as $$
 declare eu public.perfis; v_min int; novo bigint;
 begin
   if not public.is_admin() then raise exception 'Apenas o administrador registra atividades.'; end if;
@@ -628,7 +664,7 @@ begin
   returning id into novo;
   insert into public.chamado_sessoes (chamado_id, inicio, fim, manual) values (novo, p_inicio, p_fim, true);
   return novo;
-end $;
+end $$;
 
 -- Notificações: o aparelho se inscreve / sai
 create or replace function public.salvar_inscricao(p_endpoint text, p_p256dh text, p_auth text, p_aparelho text default null)
@@ -815,7 +851,7 @@ declare
   prox date := hoje + 1; inicio timestamptz; r record; nova timestamptz; n int := 0;
 begin
   while not public.dia_util(prox) loop prox := prox + 1; end loop;
-  inicio := (prox + time '07:30') at time zone tz;
+  inicio := (prox + (select j.ini from public.jornada() j)) at time zone tz;
   update public.chamados set status = 'concluido' where compromisso and status in ('aberto','pausado','em_andamento') and agendado_para <= fim_hoje;
   update public.chamados set status = 'pausado' where status = 'em_andamento' and not compromisso;
   for r in
@@ -835,8 +871,6 @@ begin
   return n;
 end $$;
 
--- 17:10 em Brasília (20:10 UTC), de segunda a sexta
-select cron.schedule('chamados-fim-do-expediente', '10 20 * * 1-5', $$select public.rolar_pendentes()$$);
 
 -- ---------------------------------------------------------------------
 -- 5b. COMPROMISSOS, AJUSTE DE HORÁRIO, PRAZOS, LEMBRETES E CÓPIAS
@@ -844,7 +878,7 @@ select cron.schedule('chamados-fim-do-expediente', '10 20 * * 1-5', $$select pub
 
 -- Prazo calculado na abertura (e recalculado se a urgência mudar)
 create or replace function public.definir_prazo() returns trigger language plpgsql security definer set search_path = ''
-as $
+as $$
 begin
   if new.compromisso or new.registrado_depois then new.prazo_em := null; return new; end if;
   if tg_op = 'INSERT' or new.importancia is distinct from old.importancia then
@@ -852,13 +886,13 @@ begin
     new.prazo_alertado := false;
   end if;
   return new;
-end $;
+end $$;
 create trigger chamados_prazo before insert or update of importancia on public.chamados for each row execute function public.definir_prazo();
 
 -- Bloquear horário: cria o compromisso e tira dali o que pode ser remanejado
 create or replace function public.criar_compromisso(p_descricao text, p_inicio timestamptz, p_fim timestamptz, p_repeticao text default 'nenhuma')
 returns jsonb language plpgsql security definer set search_path = ''
-as $
+as $$
 declare eu public.perfis; v_min int; novo bigint; r record; nova timestamptz; n int := 0;
   local_ini timestamp := p_inicio at time zone 'America/Sao_Paulo';
 begin
@@ -886,12 +920,12 @@ begin
     n := n + 1;
   end loop;
   return jsonb_build_object('id', novo, 'remanejados', n);
-end $;
+end $$;
 
 -- Corrigir um trecho real (ex.: esqueceu de finalizar). p_fim nulo mantém em andamento; p_concluir encerra o chamado no horário informado
 create or replace function public.ajustar_sessao(p_sessao_id bigint, p_inicio timestamptz, p_fim timestamptz default null, p_concluir boolean default false)
 returns void language plpgsql security definer set search_path = ''
-as $
+as $$
 declare s public.chamado_sessoes; c public.chamados; quem text; tz text := 'America/Sao_Paulo'; antes text; total int;
 begin
   if not public.is_admin() then raise exception 'Apenas o administrador ajusta horários.'; end if;
@@ -930,13 +964,25 @@ begin
   insert into public.chamado_eventos (chamado_id, acao, detalhe, feito_por)
   values (c.id, 'manual', 'Horário real ajustado: ' || antes || ' → ' || to_char(p_inicio at time zone tz, 'DD/MM HH24:MI') || '–'
           || coalesce(to_char(p_fim at time zone tz, 'HH24:MI'), 'em andamento') || case when p_concluir then ' (encerrado)' else '' end, quem);
-end $;
+end $$;
 
--- A cada 5 minutos: lembrete 10 min antes e alerta de prazo vencendo em 30 min
+-- A cada 5 minutos: resumo no início do expediente, passagem das pendências 2 min depois do fim,
+-- lembrete 10 min antes e alerta de prazo vencendo em 30 min (tudo segue o horário de trabalho salvo)
 create or replace function public.tarefas_periodicas() returns int language plpgsql security definer set search_path = ''
-as $
-declare r record; n int := 0;
+as $$
+declare r record; n int := 0; j record; agora_l timestamp := now() at time zone 'America/Sao_Paulo'; hoje text := (now() at time zone 'America/Sao_Paulo')::date::text;
 begin
+  select * into j from public.jornada();
+  if public.dia_util(agora_l::date) and agora_l::time >= j.ini and agora_l::time < j.ini + interval '2 hours'
+     and coalesce((select valor from public.config_privada where chave = 'ultimo_resumo'), '') <> hoje then
+    insert into public.config_privada values ('ultimo_resumo', hoje) on conflict (chave) do update set valor = excluded.valor;
+    perform public.disparar_aviso('resumo', 0);
+  end if;
+  if public.dia_util(agora_l::date) and agora_l::time >= j.fim + interval '2 minutes'
+     and coalesce((select valor from public.config_privada where chave = 'ultimo_rolar'), '') <> hoje then
+    insert into public.config_privada values ('ultimo_rolar', hoje) on conflict (chave) do update set valor = excluded.valor;
+    perform public.rolar_pendentes();
+  end if;
   for r in select id, agendado_para from public.chamados
            where status in ('aberto', 'pausado') and agendado_para >= now() + interval '4 minutes' and agendado_para < now() + interval '11 minutes'
              and lembrete_para is distinct from agendado_para loop
@@ -949,27 +995,27 @@ begin
     perform public.disparar_aviso('prazo', r.id); n := n + 1;
   end loop;
   return n;
-end $;
+end $$;
 
--- 07:30: resumo do dia (só em dia útil)
+-- Resumo do dia (chamado pela rotina acima; também pode ser chamado à mão)
 create or replace function public.resumo_do_dia() returns void language plpgsql security definer set search_path = ''
-as $ begin if public.dia_util((now() at time zone 'America/Sao_Paulo')::date) then perform public.disparar_aviso('resumo', 0); end if; end $;
+as $$ begin if public.dia_util((now() at time zone 'America/Sao_Paulo')::date) then perform public.disparar_aviso('resumo', 0); end if; end $$;
 
 -- Sexta 18:00: cópia de segurança (função "backup"; endereço em config_privada.url_backup)
 create or replace function public.disparar_backup() returns void language plpgsql security definer set search_path = ''
-as $
+as $$
 declare u text := (select valor from public.config_privada where chave = 'url_backup');
 begin
   if u is null then return; end if;
   perform net.http_post(url := u,
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-segredo', (select valor from public.config_privada where chave = 'segredo_avisos')),
     body := jsonb_build_object('origem', 'semanal'), timeout_milliseconds := 60000);
-end $;
+end $$;
 
 -- horários em UTC (Brasília = UTC-3)
-select cron.schedule('chamados-lembretes-e-prazos', '*/5 10-21 * * 1-5', $select public.tarefas_periodicas()$);
-select cron.schedule('chamados-resumo-do-dia', '30 10 * * 1-5', $select public.resumo_do_dia()$);
-select cron.schedule('chamados-backup-semanal', '0 21 * * 5', $select public.disparar_backup()$);
+-- de 06:00 a 20:55 em Brasília (09–23 UTC): resumo, fim do dia, lembretes e prazos
+select cron.schedule('chamados-lembretes-e-prazos', '*/5 9-23 * * 1-5', $$select public.tarefas_periodicas()$$);
+select cron.schedule('chamados-backup-semanal', '0 21 * * 5', $$select public.disparar_backup()$$);
 
 -- ---------------------------------------------------------------------
 -- 6. REGRAS DE ACESSO (RLS) E PERMISSÕES
@@ -1032,7 +1078,8 @@ grant execute on function
   public.sugerir_mudanca(bigint,timestamptz,text,smallint,text), public.sugerir_lote(jsonb,text),
   public.decidir_sugestao(bigint,boolean,text), public.decidir_lote(uuid,boolean,text),
   public.registrar_anexo(text,text,text,int), public.registrar_atividade_feita(text,text,timestamptz,timestamptz,text,text),
-  public.criar_compromisso(text,timestamptz,timestamptz,text), public.ajustar_sessao(bigint,timestamptz,timestamptz,boolean), public.salvar_inscricao(text,text,text,text), public.remover_inscricao(text)
+  public.criar_compromisso(text,timestamptz,timestamptz,text), public.ajustar_sessao(bigint,timestamptz,timestamptz,boolean),
+  public.jornada(), public.salvar_jornada(time,time,time,time), public.salvar_inscricao(text,text,text,text), public.remover_inscricao(text)
 to authenticated;
 grant execute on function public.existe_admin() to anon, authenticated;   -- a tela de login usa no primeiro acesso
 

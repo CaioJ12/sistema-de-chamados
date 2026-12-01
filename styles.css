@@ -528,3 +528,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .prazo-passou.com-linha { border-top: 2px solid #d92d20; }
 .prazo-passou span { position: absolute; right: 4px; bottom: 2px; font-size: .68rem; font-weight: 700; color: #fff; background: #d92d20; padding: 0 5px; border-radius: 4px; white-space: nowrap; }
 .blk .blk-h, .blk .blk-s { position: relative; z-index: 2; }
+
+/* ---------- horário de trabalho ---------- */
+.jornada-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 700px) { .jornada-grid { grid-template-columns: 1fr 1fr; } }

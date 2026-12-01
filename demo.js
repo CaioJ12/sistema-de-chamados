@@ -8,7 +8,10 @@
 (function () {
   if (!window.CHAMADOS_CONFIG || !window.CHAMADOS_CONFIG.demo) return;
 
-  const TZ_ALMOCO = [11 * 60 + 40, 12 * 60 + 40], INI = 7 * 60 + 30, FIM = 17 * 60 + 8;
+  // horário de trabalho da demonstração (muda em Minha conta → Horário de trabalho)
+  let TZ_ALMOCO = [11 * 60 + 40, 12 * 60 + 40], INI = 7 * 60 + 30, FIM = 17 * 60 + 8;
+  const hhmmss = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00`;
+  const emMin = (t) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + (m || 0); };
   const agora = () => new Date();
   const iso = (d) => new Date(d).toISOString();
   const chaveDia = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -404,6 +407,15 @@
       if (c.status === "em_andamento") c.iniciado_em = s.inicio;
       const hm = (x) => (x ? new Date(x).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "em andamento");
       evento(c.id, "manual", `Horário real ajustado: ${antes} → ${hm(p.p_inicio)}–${hm(p.p_fim)}${p.p_concluir ? " (encerrado)" : ""}`, eu().nome);
+    },
+    jornada: () => [{ ini: hhmmss(INI), fim: hhmmss(FIM), almoco_ini: hhmmss(TZ_ALMOCO[0]), almoco_fim: hhmmss(TZ_ALMOCO[1]) }],
+    salvar_jornada(p) {
+      if (!ehAdm()) throw new Error("Apenas o administrador muda o horário de trabalho.");
+      const [a, b, c, d] = [p.p_ini, p.p_almoco_ini, p.p_almoco_fim, p.p_fim].map(emMin);
+      if (!(a < b && b < c && c < d)) throw new Error("A ordem precisa ser: início do expediente, início do almoço, fim do almoço, fim do expediente.");
+      if (c - b > 180) throw new Error("O almoço pode ter no máximo 3 horas.");
+      if (d > 20 * 60 + 30 || a < 6 * 60) throw new Error("O expediente precisa ficar entre 06:00 e 20:30.");
+      INI = a; FIM = d; TZ_ALMOCO = [b, c];
     },
     salvar_inscricao: () => null,
     remover_inscricao: () => null,
