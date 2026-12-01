@@ -2,10 +2,11 @@
 const RECUPERACAO = /type=recovery/.test(location.hash);
 let ABRIR_ID = +new URLSearchParams(location.search).get("chamado") || null;
 let ABRIR_MEUS = new URLSearchParams(location.search).has("meus");
+let ABRIR_BACKUP = new URLSearchParams(location.search).has("backup");
 const sb = CHAMADOS_CONFIG.demo ? criarClienteDemo() : supabase.createClient(CHAMADOS_CONFIG.url, CHAMADOS_CONFIG.anonKey);
 const $ = (id) => document.getElementById(id);
 const esc = CH.esc;
-const S = { me: null, view: null, chamados: [], pessoas: [], filtro: "fila", busca: "", fTipo: "", fImp: "" };
+const S = { me: null, view: null, chamados: [], pessoas: [], filtro: "fila", busca: "", fTipo: "", fImp: "", fPessoa: "", fPeriodo: "", fDe: "", fAte: "" };
 
 /* ================= utilidades ================= */
 function toast(t) {
@@ -113,6 +114,7 @@ async function entrar() {
   $("meAv").textContent = iniciais(me.nome);
   montarNav();
   if (ABRIR_MEUS) { ABRIR_MEUS = false; history.replaceState(null, "", location.pathname); ir("meus"); }
+  else if (ABRIR_BACKUP && ehAdmin()) { ABRIR_BACKUP = false; history.replaceState(null, "", location.pathname); ir("conta"); }
   else ir(podeVerAgenda() ? "agenda" : "novo");
 }
 $("sair").onclick = async () => { await sb.auth.signOut(); location.reload(); };
@@ -350,7 +352,8 @@ function linha(c, mostrarQuem = true) {
     : c.agendado_para
     ? `<b title="${atrasado(c) ? "Atrasado" : ""}">${atrasado(c) ? "⚠ " : ""}${CH.fmtCurto(c.agendado_para)}</b>`
     : `<b>Na fila</b>`;
-  const statusPill = c.status !== "aberto" ? `<span class="pill" style="--c:${CH.status[c.status].cor}">${CH.status[c.status].nome}</span>` : "";
+  const statusPill = (c.compromisso ? `<span class="pill" style="--c:#15181e">📌 Compromisso</span>` : "")
+    + (c.status !== "aberto" ? `<span class="pill" style="--c:${CH.status[c.status].cor}">${CH.status[c.status].nome}</span>` : "") + pillPrazo(c);
   const rep = c.repeticao !== "nenhuma" ? `<span class="pill" style="--c:#0f9488" title="${esc(CH.repeticaoTexto(c))}">🔁 ${esc(CH.repeticaoTexto(c))}</span>` : "";
   return `<button class="trow ${cls}" data-id="${c.id}">
     <span class="tag" style="--c:${t.cor}"><span aria-hidden="true">${t.icone}</span><span>${esc(tipoNome(c))}</span></span>
@@ -371,6 +374,9 @@ const VISOES = [
   ["agendados", "Agendados", (c) => ativo(c) && c.agendado_para],
   ["andamento", "Em andamento ou pausado", (c) => c.status === "em_andamento" || c.status === "pausado"],
   ["urgentes", "Urgentes", (c) => ativo(c) && c.importancia === "urgente"],
+  ["prazo", "Prazo estourado", (c) => ativo(c) && c.prazo_em && new Date(c.prazo_em) < new Date()],
+  ["vencehoje", "Prazo vence hoje", (c) => ativo(c) && c.prazo_em && new Date(c.prazo_em) >= new Date() && new Date(c.prazo_em) <= hojeFim()],
+  ["compromissos", "Compromissos", (c) => ativo(c) && c.compromisso],
   ["recorrentes", "Que se repetem", (c) => ativo(c) && c.repeticao !== "nenhuma"],
   "-",
   ["concluidos", "Concluídos", (c) => c.status === "concluido"],
@@ -388,6 +394,16 @@ async function viewPainel() {
         <input class="input search" type="search" id="busca" placeholder="Buscar por nome, observação ou número" value="${esc(S.busca)}" />
         <select class="input" id="fTipo"><option value="">Todos os tipos</option>${Object.entries(CH.tipo).map(([k, t]) => `<option value="${k}">${t.icone} ${t.nome}</option>`).join("")}</select>
         <select class="input" id="fImp"><option value="">Qualquer importância</option>${Object.entries(CH.importancia).map(([k, t]) => `<option value="${k}">${t.nome}</option>`).join("")}</select>
+        <select class="input" id="fPessoa"><option value="">Qualquer pessoa</option>${[...new Set(S.chamados.map((c) => c.nome))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((n) => `<option>${esc(n)}</option>`).join("")}</select>
+        <select class="input" id="fPeriodo" aria-label="Aberto em">
+          <option value="">Qualquer data</option><option value="hoje">Aberto hoje</option><option value="7">Últimos 7 dias</option>
+          <option value="30">Últimos 30 dias</option><option value="mes">Este mês</option><option value="mespassado">Mês passado</option><option value="entre">Entre datas…</option>
+        </select>
+      </div>
+      <div class="filters periodo ${S.fPeriodo === "entre" ? "" : "hidden"}" id="fEntre">
+        <label class="inline" style="align-items:center;gap:6px;flex:0 1 auto"><span style="color:var(--muted);font-size:.9rem">De</span><input class="input" type="date" id="fDe" value="${S.fDe}" /></label>
+        <label class="inline" style="align-items:center;gap:6px;flex:0 1 auto"><span style="color:var(--muted);font-size:.9rem">até</span><input class="input" type="date" id="fAte" value="${S.fAte}" /></label>
+        <button class="btn quiet sm" id="fLimpar" type="button">Limpar filtros</button>
       </div>
       <div class="rows" id="lista"></div>
     </div>
@@ -396,6 +412,12 @@ async function viewPainel() {
   $("busca").oninput = (e) => { S.busca = e.target.value; renderPainel(); };
   $("fTipo").onchange = (e) => { S.fTipo = e.target.value; renderPainel(); };
   $("fImp").onchange = (e) => { S.fImp = e.target.value; renderPainel(); };
+  $("fPessoa").value = S.fPessoa; $("fPeriodo").value = S.fPeriodo;
+  $("fPessoa").onchange = (e) => { S.fPessoa = e.target.value; renderPainel(); };
+  $("fPeriodo").onchange = (e) => { S.fPeriodo = e.target.value; $("fEntre").classList.toggle("hidden", S.fPeriodo !== "entre"); renderPainel(); };
+  $("fDe").onchange = (e) => { S.fDe = e.target.value; renderPainel(); };
+  $("fAte").onchange = (e) => { S.fAte = e.target.value; renderPainel(); };
+  $("fLimpar").onclick = () => { Object.assign(S, { busca: "", fTipo: "", fImp: "", fPessoa: "", fPeriodo: "", fDe: "", fAte: "" }); viewPainel(); };
   $("bAtual").onclick = carregarPainel;
   $("bExport").onclick = abrirExport;
   $("views").onclick = (e) => { const b = e.target.closest("button"); if (b) { S.filtro = b.dataset.k; renderPainel(); } };
@@ -434,7 +456,9 @@ function renderPainel() {
   }).join("");
   const f = VISOES.find((v) => v[0] === S.filtro)[2];
   const q = S.busca.toLowerCase().trim();
+  const [p0, p1] = intervaloPeriodo();
   const l = C.filter(f).filter((c) => !S.fTipo || c.tipo === S.fTipo).filter((c) => !S.fImp || c.importancia === S.fImp)
+    .filter((c) => !S.fPessoa || c.nome === S.fPessoa).filter((c) => (!p0 || new Date(c.criado_em) >= p0) && (!p1 || new Date(c.criado_em) < p1))
     .filter((c) => !q || `#${c.id} ${c.nome} ${c.cargo || ""} ${c.observacoes || ""} ${c.tipo_outro || ""}`.toLowerCase().includes(q))
     .sort((a, b) => {
       if (ativo(a) !== ativo(b)) return ativo(a) ? -1 : 1;
@@ -505,6 +529,7 @@ async function gerarHistorico(dias, fmt) {
     "Agendado para": c.agendado_para ? CH.fmt(c.agendado_para) : "Fila", "Repete": CH.repeticaoTexto(c),
     "Iniciado em": c.iniciado_em ? CH.fmt(c.iniciado_em) : "", "Finalizado em": c.concluido_em ? CH.fmt(c.concluido_em) : "",
     "Tempo gasto": tempo(c), "Observações": c.observacoes || "", "Anotação": c.nota_admin || "",
+    "Prazo": c.prazo_em ? CH.fmt(c.prazo_em) : "", "No prazo": textoNoPrazo(c), "Compromisso": c.compromisso ? "Sim" : "",
     "Devolutiva": c.devolutiva || "", "Registro": c.registrado_depois ? "Inserida depois (editado manualmente)" : "", "Avaliação": c.avaliacao_nota ? `${c.avaliacao_nota}/5` : "", "Comentário da avaliação": c.avaliacao_comentario || "",
   }));
   const concl = ch.filter((c) => c.status === "concluido").length;
@@ -604,6 +629,7 @@ async function abrirFicha(c, admin) {
         <dt>Status</dt><dd>${CH.status[c.status].nome}</dd>
         <dt>Quando</dt><dd class="num">${c.agendado_para ? CH.fmt(c.agendado_para) : "Na fila"}</dd>
         ${c.repeticao !== "nenhuma" ? `<dt>Repete</dt><dd>${esc(CH.repeticaoTexto(c))}</dd>` : ""}
+        ${c.prazo_em ? `<dt>Prazo</dt><dd class="num">${CH.fmt(c.prazo_em)} ${pillPrazo(c, true)}</dd>` : ""}
         ${c.registrado_depois ? `<dt>Registro</dt><dd><span class="pill tag-manual" style="margin:0">✎ Editado manualmente</span><br><small style="color:var(--muted)">Atividade lançada depois, em ${CH.fmt(c.criado_em)}</small></dd>` : ""}
         ${c.devolutiva ? `<dt>Devolutiva</dt><dd>${esc(c.devolutiva)}</dd>` : ""}
         ${c.avaliacao_nota ? `<dt>Avaliação</dt><dd><span class="stars-ro" aria-label="${c.avaliacao_nota} de 5">${CH.estrelas(c.avaliacao_nota)}</span>${c.avaliacao_comentario ? `<br>“${esc(c.avaliacao_comentario)}”` : ""}</dd>` : ""}
@@ -656,6 +682,7 @@ async function abrirFicha(c, admin) {
   montarAnexos($("anexosFicha"), c.id, { podeAdicionar: admin, podeRemover: admin });
 
   if (admin) {
+    if ($("bDesbloquear")) $("bDesbloquear").onclick = () => confirm("Remover este bloqueio da agenda? O horário volta a ficar livre.") && salvar(c.id, { status: "cancelado" }, "Bloqueio removido");
     if ($("bIniciar")) $("bIniciar").onclick = () => salvar(c.id, { status: "em_andamento" }, "Iniciado às " + hora(new Date()));
     if ($("bFinalizar")) $("bFinalizar").onclick = () => {
       const box = $("finBox"); if (!box) return;
@@ -709,9 +736,12 @@ async function abrirFicha(c, admin) {
   if ($("tlReal")) $("tlReal").innerHTML = (ses || []).map((s) => {
     const a = new Date(s.inicio), b = s.fim ? new Date(s.fim) : null;
     const mesmo = b && a.toDateString() === b.toDateString();
-    return `<li style="--c:${CH.tipo[c.tipo].cor}"><div><b class="num">${CH.fmt(a)} – ${b ? (mesmo ? hora(b) : CH.fmt(b)) : "agora"}</b>
-      <small class="num">${duracao((b || new Date()) - a)}${b ? "" : ", em andamento"}</small></div></li>`;
+    return `<li style="--c:${CH.tipo[c.tipo].cor}" data-sess="${s.id}" data-ini="${s.inicio}" data-fim="${s.fim || ""}"><div><b class="num">${CH.fmt(a)} – ${b ? (mesmo ? hora(b) : CH.fmt(b)) : "agora"}</b>
+      ${s.manual ? '<span class="pill tag-manual" style="margin-left:6px">✎ manual</span>' : ""}
+      <small class="num">${duracao((b || new Date()) - a)}${b ? "" : ", em andamento"}</small>
+      ${admin ? `<button type="button" class="link sess-aj" style="font-size:.84rem">${b ? "Ajustar horário" : "Ajustar / encerrar"}</button><div class="sess-form hidden"></div>` : ""}</div></li>`;
   }).join("") || "<li><div>Ainda não foi iniciado.</div></li>";
+  if (admin && $("tlReal")) ligarAjusteSessao(c);
   const cores = { iniciado: "#7a3fe0", finalizado: "#1f9d55", aberto: "#2563eb", status: "#7a3fe0", agenda: "#0b87b0", importancia: "#ea6a0c", nota: "#566170", recorrencia: "#0f9488", sugestao: "#e0a100", pausado: "#c98a00", cancelado: "#d92d20", devolutiva: "#1f9d55", avaliacao: "#c98a00", manual: "#566170", anexo: "#2563eb" };
   const nomes = { iniciado: "Iniciado", finalizado: "Finalizado", aberto: "Aberto", status: "Status", agenda: "Agenda", importancia: "Importância", nota: "Anotação", recorrencia: "Repetição",
     sugestao: "Sugestão", pausado: "Pausado", cancelado: "Cancelamento", devolutiva: "Devolutiva", avaliacao: "Avaliação", anexo: "Anexo",
@@ -722,6 +752,11 @@ async function abrirFicha(c, admin) {
 }
 function relogio(c) {
   if (c.status === "cancelado") return "";
+  if (c.compromisso) return `
+    <div class="clock compromisso-box">
+      <div><b>📌 Compromisso</b><small>Este horário fica bloqueado: o encaixe automático e o “Organizar” desviam dele.${c.status === "concluido" ? " Já passou." : ""}</small></div>
+      ${ativo(c) ? '<button class="btn quiet sm" id="bDesbloquear">Remover bloqueio</button>' : ""}
+    </div>`;
   if (c.status === "aberto") return `
     <div class="clock">
       <div><b>Ainda não iniciado</b><small>Ao clicar, o horário de início fica registrado.</small></div>
@@ -858,8 +893,10 @@ function viewConta() {
       <div id="sMsg" role="alert"></div>
     </form>
     <div class="panel" id="avisosBox" style="grid-column:1 / -1;max-width:860px"><h2>Avisos no celular</h2><p>Carregando…</p></div>
+    ${me.papel === "admin" ? `<div class="panel" id="backupBox" style="grid-column:1 / -1;max-width:860px"><h2>Cópias de segurança</h2><p>Carregando…</p></div>` : ""}
   </div>`;
   montarSecaoAvisos();
+  if (me.papel === "admin") montarBackups();
   $("fSenha").onsubmit = async (e) => {
     e.preventDefault();
     const msg = (t, ok) => ($("sMsg").innerHTML = `<div class="alert ${ok ? "ok" : "err"}">${esc(t)}</div>`);
@@ -930,3 +967,108 @@ async function esqueciSenha() {
   }
   entrar();
 })();
+
+/* ================= prazo por urgência ================= */
+function pillPrazo(c, longo = false) {
+  if (!c.prazo_em) return "";
+  const prazo = new Date(c.prazo_em);
+  if (c.status === "concluido") {
+    if (!c.concluido_em) return "";
+    const ok = new Date(c.concluido_em) <= prazo;
+    return `<span class="pill" style="--c:${ok ? "#1f9d55" : "#d92d20"}">${ok ? "✓ no prazo" : "fora do prazo"}</span>`;
+  }
+  if (!ativo(c)) return "";
+  const resta = prazo - Date.now();
+  if (resta < 0) return `<span class="pill" style="--c:#d92d20" title="Prazo: ${CH.fmt(prazo)}">⏱ ${longo ? "estourado há " : "atrasado "}${duracao(-resta)}</span>`;
+  const total = prazo - new Date(c.criado_em);
+  if (resta < Math.max(2 * 3600e3, total * 0.25)) return `<span class="pill" style="--c:#c98a00" title="Prazo: ${CH.fmt(prazo)}">⏱ vence em ${duracao(resta)}</span>`;
+  return longo ? `<span class="pill" style="--c:#566170">faltam ${duracao(resta)}</span>` : "";
+}
+function textoNoPrazo(c) {
+  if (!c.prazo_em) return "";
+  if (c.status === "concluido" && c.concluido_em) return new Date(c.concluido_em) <= new Date(c.prazo_em) ? "Sim" : "Não";
+  if (ativo(c)) return new Date(c.prazo_em) < new Date() ? "Estourado" : "Em andamento";
+  return "";
+}
+
+/* ================= período da Lista ================= */
+function intervaloPeriodo() {
+  const h = new Date(), d0 = new Date(h.getFullYear(), h.getMonth(), h.getDate());
+  switch (S.fPeriodo) {
+    case "hoje": return [d0, null];
+    case "7": return [new Date(d0.getTime() - 6 * 864e5), null];
+    case "30": return [new Date(d0.getTime() - 29 * 864e5), null];
+    case "mes": return [new Date(h.getFullYear(), h.getMonth(), 1), null];
+    case "mespassado": return [new Date(h.getFullYear(), h.getMonth() - 1, 1), new Date(h.getFullYear(), h.getMonth(), 1)];
+    case "entre": return [S.fDe ? new Date(S.fDe + "T00:00") : null, S.fAte ? new Date(new Date(S.fAte + "T00:00").getTime() + 864e5) : null];
+    default: return [null, null];
+  }
+}
+
+/* ================= ajustar horário real ================= */
+function ligarAjusteSessao(c) {
+  const doisDig = (n) => String(n).padStart(2, "0");
+  const paraInput = (iso) => { if (!iso) return ""; const d = new Date(iso); return `${d.getFullYear()}-${doisDig(d.getMonth() + 1)}-${doisDig(d.getDate())}T${doisDig(d.getHours())}:${doisDig(d.getMinutes())}`; };
+  $("tlReal").querySelectorAll("li[data-sess]").forEach((li) => {
+    const bt = li.querySelector(".sess-aj"), box = li.querySelector(".sess-form"); if (!bt) return;
+    const aberto = !li.dataset.fim;
+    bt.onclick = () => {
+      box.classList.toggle("hidden");
+      if (box.classList.contains("hidden")) return;
+      box.innerHTML = `
+        <div class="row2" style="margin-top:8px">
+          <label class="field" style="margin:0"><span>Início</span><input class="input" type="datetime-local" data-a="ini" value="${paraInput(li.dataset.ini)}" /></label>
+          <label class="field" style="margin:0"><span>Fim</span><input class="input" type="datetime-local" data-a="fim" value="${paraInput(li.dataset.fim)}" /></label>
+        </div>
+        ${aberto ? `<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:.9rem"><input type="checkbox" data-a="concluir" checked /> Encerrar o chamado neste horário de fim (senão, fica pausado)</label>
+          <small style="color:var(--muted);display:block">Deixe o fim em branco para só corrigir o início e manter em andamento.</small>` : ""}
+        <div class="inline" style="margin-top:8px"><button type="button" class="btn sm" data-a="salvar">Salvar ajuste</button></div>
+        <small style="color:var(--muted);display:block;margin-top:4px">O trecho fica listrado e o histórico ganha a tag “Editado manualmente”.</small>
+        <div class="sess-msg" role="alert"></div>`;
+      box.querySelector('[data-a="salvar"]').onclick = async () => {
+        const ini = box.querySelector('[data-a="ini"]').value, fim = box.querySelector('[data-a="fim"]').value;
+        const concluir = !!box.querySelector('[data-a="concluir"]')?.checked && !!fim;
+        const msg = (t) => (box.querySelector(".sess-msg").innerHTML = `<div class="alert err">${esc(t)}</div>`);
+        if (!ini) return msg("Informe o início.");
+        if (!aberto && !fim) return msg("Informe o fim.");
+        if (fim && new Date(fim) <= new Date(ini)) return msg("O fim precisa ser depois do início.");
+        const { error } = await sb.rpc("ajustar_sessao", { p_sessao_id: +li.dataset.sess, p_inicio: new Date(ini).toISOString(), p_fim: fim ? new Date(fim).toISOString() : null, p_concluir: concluir });
+        if (error) return msg(error.message);
+        toast(concluir ? "Horário ajustado e chamado encerrado" : "Horário ajustado");
+        await carregarPainel();
+        abrirFicha(S.chamados.find((x) => x.id === c.id), true);
+      };
+    };
+  });
+}
+
+/* ================= cópias de segurança (Minha conta, admin) ================= */
+async function montarBackups() {
+  const box = $("backupBox"); if (!box) return;
+  const { data, error } = await sb.storage.from("backups").list("", { limit: 50, sortBy: { column: "name", order: "desc" } });
+  const lista = (data || []).filter((f) => f.name.endsWith(".xlsx"));
+  box.innerHTML = `
+    <h2>Cópias de segurança</h2>
+    <p style="color:var(--muted);margin:-6px 0 14px;font-size:.92rem">Toda sexta às 18:00 o sistema gera um Excel com todo o histórico (chamados, tempo real, sugestões, pessoas e feriados) e guarda as 12 mais recentes. Você recebe um aviso quando fica pronta.</p>
+    <div class="inline" style="margin-bottom:12px"><button class="btn sm" id="bkAgora">Gerar cópia agora</button></div>
+    <div id="bkMsg" role="alert"></div>
+    ${error ? `<div class="alert err">${esc(error.message)}</div>` : lista.length ? `<div class="anx-lista">${lista.map((f) => `
+      <div class="anx"><span>💾</span><span class="nm">${esc(f.name)}</span><small>${f.metadata?.size ? tamanhoTxt(f.metadata.size) : ""}</small>
+        <button type="button" class="link" data-bk="${esc(f.name)}">Baixar</button></div>`).join("")}</div>` : '<small style="color:var(--muted)">Nenhuma cópia ainda.</small>'}`;
+  box.querySelectorAll("[data-bk]").forEach((b) => (b.onclick = async () => {
+    const { data: u, error: e } = await sb.storage.from("backups").createSignedUrl(b.dataset.bk, 120, { download: b.dataset.bk });
+    if (e) return toast("Não baixou: " + e.message);
+    location.href = u.signedUrl;
+  }));
+  $("bkAgora").onclick = async () => {
+    if (CHAMADOS_CONFIG.demo) return toast("Na demonstração a cópia não é gerada, porque não há servidor.");
+    $("bkAgora").disabled = true; $("bkAgora").textContent = "Gerando…";
+    const { data: { session } } = await sb.auth.getSession();
+    const r = await fetch(CHAMADOS_CONFIG.url + "/functions/v1/backup", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token, apikey: CHAMADOS_CONFIG.anonKey }, body: "{}",
+    }).then((x) => x.json()).catch((e) => ({ error: e.message }));
+    if (r.error) { $("bkAgora").disabled = false; $("bkAgora").textContent = "Gerar cópia agora"; return ($("bkMsg").innerHTML = `<div class="alert err">${esc(r.error)}</div>`); }
+    toast("Cópia gerada: " + r.arquivo);
+    montarBackups();
+  };
+}

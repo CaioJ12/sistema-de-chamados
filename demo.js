@@ -15,6 +15,8 @@
   const minDia = (d) => d.getHours() * 60 + d.getMinutes();
   const noDia = (dia, min) => new Date(dia.getFullYear(), dia.getMonth(), dia.getDate(), Math.floor(min / 60), min % 60);
   const peso = { urgente: 4, alta: 3, media: 2, baixa: 1 };
+  const PRAZO_H = { urgente: 2, alta: 24, media: 72, baixa: 168 };
+  const prazoDe = (c) => (c.compromisso || c.registrado_depois ? null : iso(new Date(c.criado_em).getTime() + PRAZO_H[c.importancia] * 3600e3));
   let seq = 200, seqEv = 1000, seqSes = 1;
 
   /* ---------------- dados fictícios ---------------- */
@@ -67,11 +69,12 @@
     const p = pessoa(quem), id = seq++;
     const c = {
       id, nome: p.nome, cargo: p.cargo, criado_por: p.id, contato: null, importancia: imp, tipo, tipo_outro: null, observacoes: obs,
-      agendado_para: iso(ini), status: "aberto", nota_admin: null, criado_em: iso(ini.getTime() - 2 * 864e5), atualizado_em: iso(ini), concluido_em: null,
+      agendado_para: iso(ini), status: "aberto", nota_admin: null, criado_em: iso(ini.getTime() - Math.min(48, PRAZO_H[imp] * 0.5) * 3600e3), atualizado_em: iso(ini), concluido_em: null,
       repeticao: "nenhuma", repeticao_dias: null, repeticao_dia_mes: null, repeticao_ate: null, origem_id: null, iniciado_em: null,
       duracao_min: dur, auto_agendado: true, trabalhado_min: 0, cancelado_motivo: null, cancelado_detalhe: null, cancelado_por: null, cancelado_em: null,
-      devolutiva: null, avaliacao_nota: null, avaliacao_comentario: null, avaliado_em: null, ...(extra || {}),
+      devolutiva: null, avaliacao_nota: null, avaliacao_comentario: null, avaliado_em: null, compromisso: false, ...(extra || {}),
     };
+    c.prazo_em = prazoDe(c);
     evento(id, "aberto", "Agendado para " + ini.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }), p.nome, new Date(c.criado_em));
     if (fimMs < agoraMs) {
       const real = Math.round(dur * (0.7 + ((id * 37) % 50) / 100));
@@ -98,12 +101,14 @@
     observacoes: "Ligar para cliente sobre orçamento antigo", agendado_para: iso(quando(2, 16, 0)), status: "cancelado", iniciado_em: null, concluido_em: null,
     trabalhado_min: 0, devolutiva: null, avaliacao_nota: null, cancelado_motivo: "ja_resolvido", cancelado_detalhe: "O cliente respondeu por e-mail.",
     cancelado_por: "Carla Mendes", cancelado_em: iso(agoraMs - 5 * 3600e3) });
+  DB.chamados.slice(-2).forEach((c) => { c.compromisso = false; c.registrado_depois = false; c.prazo_em = prazoDe(c); });
+
   // uma atividade lançada depois de feita ("editada manualmente"): fica listrada na agenda
   function lancarManual(descricao, tipo, tipoOutro, a, b, quem = "Ana Ribeiro") {
     const id = seq++, min = Math.max(1, Math.round((b - a) / 60000)), lancada = new Date(Math.min(Date.now(), b.getTime() + 2 * 3600e3));
     DB.chamados.push({ ...DB.chamados[0], id, nome: quem, cargo: "Financeiro", criado_por: "u-ana", tipo, tipo_outro: tipoOutro, importancia: "media",
       observacoes: descricao, agendado_para: iso(a), duracao_min: Math.min(600, Math.max(5, min)), status: "concluido", iniciado_em: iso(a), concluido_em: iso(b),
-      trabalhado_min: min, registrado_depois: true, devolutiva: null, avaliacao_nota: null, avaliacao_comentario: null, auto_agendado: false,
+      trabalhado_min: min, registrado_depois: true, compromisso: false, prazo_em: null, devolutiva: null, avaliacao_nota: null, avaliacao_comentario: null, auto_agendado: false,
       repeticao: "nenhuma", criado_em: iso(lancada), atualizado_em: iso(lancada) });
     DB.chamado_sessoes.push({ id: seqSes++, chamado_id: id, inicio: iso(a), fim: iso(b), manual: true });
     const hm = (x) => x.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -118,8 +123,19 @@
     lancarManual("Limpei e organizei o escritório", "outros", "Limpeza", noDia(dia, 7 * 60 + 30), noDia(dia, 7 * 60 + 55));
   }
 
+  // um compromisso semanal (bloqueia o horário), um chamado com prazo estourado
+  {
+    const ini = quando(2, 15, 0);
+    DB.chamados.push({ ...DB.chamados[0], id: seq++, nome: "Ana Ribeiro", cargo: "Financeiro", criado_por: "u-ana", tipo: "outros", tipo_outro: "Compromisso",
+      importancia: "media", observacoes: "Reunião semanal com o contador", agendado_para: iso(ini), duracao_min: 60, status: ini < agora() ? "concluido" : "aberto",
+      compromisso: true, prazo_em: null, repeticao: "semanal", repeticao_dias: [ini.getDay()], iniciado_em: null, concluido_em: ini < agora() ? iso(ini.getTime() + 3600e3) : null,
+      trabalhado_min: 0, devolutiva: null, avaliacao_nota: null, registrado_depois: false, auto_agendado: false, criado_em: iso(agora() - 10 * 864e5) });
+    const atrasado = DB.chamados.find((c) => c.status === "aberto" && !c.compromisso && c.agendado_para && new Date(c.agendado_para) > agora());
+    if (atrasado) { atrasado.importancia = "urgente"; atrasado.criado_em = iso(Date.now() - 5 * 3600e3); atrasado.prazo_em = iso(Date.now() - 3 * 3600e3); }
+  }
+
   // a Gerência propôs reorganizar dois chamados futuros
-  const futuros = DB.chamados.filter((c) => c.status === "aberto" && c.agendado_para && new Date(c.agendado_para) > agora()).slice(-2);
+  const futuros = DB.chamados.filter((c) => c.status === "aberto" && !c.compromisso && c.agendado_para && new Date(c.agendado_para) > agora()).slice(-2);
   const lote = "lote-demo";
   for (const c of futuros) {
     DB.sugestoes.push({ id: seq++, chamado_id: c.id, autor_id: "u-bruno", autor_nome: "Bruno Costa", autor_cargo: "Gerência", novo_agendado_para: iso(new Date(c.agendado_para).getTime() - 60 * 60000),
@@ -136,7 +152,7 @@
   const seg2 = (ini, dur) => { const f = ini + dur; return ini < TZ_ALMOCO[0] && f > TZ_ALMOCO[0] ? [[ini, TZ_ALMOCO[0]], [TZ_ALMOCO[1], TZ_ALMOCO[1] + f - TZ_ALMOCO[0]]] : [[ini, f]]; };
   const ocupados = (ignorar) => DB.chamados.filter((c) => ["aberto", "em_andamento", "pausado"].includes(c.status) && c.agendado_para && c.id !== ignorar)
     .flatMap((c) => { const d = new Date(c.agendado_para), dia = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-      return seg2(minDia(d), c.duracao_min).map(([a, b]) => ({ c, a: noDia(dia, a).getTime(), b: noDia(dia, b).getTime() })); });
+      return (c.compromisso ? [[minDia(d), minDia(d) + c.duracao_min]] : seg2(minDia(d), c.duracao_min)).map(([a, b]) => ({ c, a: noDia(dia, a).getTime(), b: noDia(dia, b).getTime() })); });
   function proximoLivre(desde, dur, ignorar) {
     const ocp = ocupados(ignorar), d0 = new Date(Math.max(new Date(desde).getTime(), Date.now()));
     for (let k = 0; k < 60; k++) {
@@ -187,7 +203,7 @@
     }
     if ("agendado_para" in campos && campos.agendado_para !== old.agendado_para)
       evento(c.id, "agenda", campos.agendado_para ? "Agendado para " + new Date(campos.agendado_para).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "Voltou para a fila", quem);
-    if (campos.importancia && campos.importancia !== old.importancia) evento(c.id, "importancia", `${old.importancia} → ${campos.importancia}`, quem);
+    if (campos.importancia && campos.importancia !== old.importancia) { c.prazo_em = prazoDe(c); evento(c.id, "importancia", `${old.importancia} → ${campos.importancia}`, quem); }
     if ("nota_admin" in campos && campos.nota_admin !== old.nota_admin) evento(c.id, "nota", campos.nota_admin || "", quem);
     if (campos.devolutiva && campos.devolutiva !== old.devolutiva) evento(c.id, "devolutiva", campos.devolutiva, quem);
   }
@@ -258,7 +274,7 @@
           const meus = seg2(minDia(d), dur).map(([a, b]) => [noDia(dia, a).getTime(), noDia(dia, b).getTime()]);
           const conf = [...new Set(ocupados().filter((o) => meus.some(([a, b]) => o.a < b && o.b > a)).map((o) => o.c))];
           if (conf.length) {
-            const toma = conf.every((c) => c.status === "aberto" && c.repeticao === "nenhuma" && peso[c.importancia] < peso[p.p_importancia]);
+            const toma = conf.every((c) => c.status === "aberto" && c.repeticao === "nenhuma" && !c.compromisso && peso[c.importancia] < peso[p.p_importancia]);
             if (toma) modo = "tomou";
             else if (p.p_ao_conflito === "proximo") { modo = "proximo"; ag = proximoLivre(d, dur); auto = true; }
             else return { conflito: true, sugestao: proximoLivre(d, dur) };
@@ -278,7 +294,8 @@
         tipo_outro: p.p_tipo_outro || null, observacoes: (p.p_observacoes || "").trim() || null, agendado_para: ag, auto_agendado: auto, status: "aberto",
         repeticao: p.p_repeticao || "nenhuma", repeticao_dias: p.p_repeticao_dias, repeticao_dia_mes: p.p_repeticao_dia_mes, repeticao_ate: p.p_repeticao_ate || null,
         duracao_min: dur, criado_em: iso(agora()), atualizado_em: iso(agora()), iniciado_em: null, concluido_em: null, trabalhado_min: 0, nota_admin: null,
-        devolutiva: null, avaliacao_nota: null, avaliacao_comentario: null, cancelado_motivo: null, origem_id: null };
+        devolutiva: null, avaliacao_nota: null, avaliacao_comentario: null, cancelado_motivo: null, origem_id: null, compromisso: false, registrado_depois: false };
+      c.prazo_em = prazoDe(c);
       DB.chamados.push(c);
       evento(c.id, "aberto", ag ? "Agendado para " + new Date(ag).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "Entrou na fila", me.nome);
       return { id: c.id, agendado_para: ag, modo, realocados };
@@ -355,14 +372,51 @@
       if (b - a > 12 * 3600e3) throw new Error("Uma atividade pode ter no máximo 12 horas.");
       return lancarManual(p.p_descricao.trim(), p.p_tipo, p.p_tipo_outro || null, a, b, eu().nome);
     },
+    criar_compromisso(p) {
+      if (!ehAdm()) throw new Error("Apenas o administrador bloqueia horários.");
+      const a = new Date(p.p_inicio), b = new Date(p.p_fim);
+      if (!(p.p_descricao || "").trim()) throw new Error("Escreva o que é o compromisso.");
+      if (b <= a) throw new Error("O horário de fim precisa ser depois do início.");
+      const me = eu(), id = seq++, dur = Math.round((b - a) / 60000);
+      DB.chamados.push({ ...DB.chamados[0], id, nome: me.nome, cargo: me.cargo, criado_por: me.id, tipo: "outros", tipo_outro: "Compromisso", importancia: "media",
+        observacoes: p.p_descricao.trim(), agendado_para: iso(a), duracao_min: dur, status: "aberto", compromisso: true, prazo_em: null, auto_agendado: false,
+        repeticao: p.p_repeticao || "nenhuma", repeticao_dias: p.p_repeticao === "semanal" ? [a.getDay()] : null, repeticao_dia_mes: p.p_repeticao === "mensal" ? a.getDate() : null,
+        iniciado_em: null, concluido_em: null, trabalhado_min: 0, devolutiva: null, avaliacao_nota: null, registrado_depois: false, criado_em: iso(agora()), atualizado_em: iso(agora()) });
+      evento(id, "aberto", "Horário bloqueado", me.nome);
+      let n = 0;
+      for (const o of ocupados(id)) {
+        const c = o.c;
+        if (c.status !== "aberto" || c.repeticao !== "nenhuma" || c.compromisso || !(o.a < b.getTime() && o.b > a.getTime())) continue;
+        c.agendado_para = proximoLivre(b, c.duracao_min, c.id); c.auto_agendado = true;
+        evento(c.id, "agenda", `Remanejado: horário bloqueado para "${p.p_descricao.trim()}"`, "sistema"); n++;
+      }
+      return { id, remanejados: n };
+    },
+    ajustar_sessao(p) {
+      if (!ehAdm()) throw new Error("Apenas o administrador ajusta horários.");
+      const s = DB.chamado_sessoes.find((x) => x.id === p.p_sessao_id); if (!s) throw new Error("Trecho não encontrado.");
+      const c = ch(s.chamado_id), antes = `${new Date(s.inicio).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}–${s.fim ? new Date(s.fim).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "em andamento"}`;
+      if (p.p_fim && new Date(p.p_fim) <= new Date(p.p_inicio)) throw new Error("O fim precisa ser depois do início.");
+      const estavaAberto = !s.fim;
+      Object.assign(s, { inicio: p.p_inicio, fim: p.p_fim || null, manual: true });
+      if (estavaAberto && p.p_fim) { c.status = p.p_concluir ? "concluido" : "pausado"; if (p.p_concluir) c.concluido_em = p.p_fim; }
+      c.trabalhado_min = DB.chamado_sessoes.filter((x) => x.chamado_id === c.id && x.fim).reduce((t, x) => t + Math.max(1, Math.round((new Date(x.fim) - new Date(x.inicio)) / 60000)), 0);
+      if (c.status === "em_andamento") c.iniciado_em = s.inicio;
+      const hm = (x) => (x ? new Date(x).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "em andamento");
+      evento(c.id, "manual", `Horário real ajustado: ${antes} → ${hm(p.p_inicio)}–${hm(p.p_fim)}${p.p_concluir ? " (encerrado)" : ""}`, eu().nome);
+    },
     salvar_inscricao: () => null,
     remover_inscricao: () => null,
   };
 
   /* ---------------- arquivos (anexos) ---------------- */
   const ARQ = new Map();
+  const COPIAS = [{ name: "copia-exemplo-semanal.xlsx", metadata: { size: 58012 } }];
   const storage = {
-    from: () => ({
+    from: (bucket) => bucket === "backups" ? ({
+      list: async () => ({ data: COPIAS, error: null }),
+      createSignedUrl: async () => erro("Na demonstração as cópias de segurança são só um exemplo: não há arquivo para baixar."),
+    }) : ({
       upload: async (caminho, arquivo) => { ARQ.set(caminho, URL.createObjectURL(arquivo)); return { data: { path: caminho }, error: null }; },
       createSignedUrl: async (caminho) => (ARQ.has(caminho) ? { data: { signedUrl: ARQ.get(caminho) }, error: null } : erro("Na demonstração, só os arquivos enviados nesta visita podem ser abertos.")),
       remove: async (lista) => { lista.forEach((c) => ARQ.delete(c)); return { data: null, error: null }; },

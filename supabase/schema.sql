@@ -65,6 +65,10 @@ create table public.chamados (
   avaliacao_comentario text check (char_length(avaliacao_comentario) <= 500),
   avaliado_em timestamptz,
   registrado_depois boolean not null default false,  -- atividade lançada depois de feita (aparece listrada)
+  compromisso boolean not null default false,        -- horário bloqueado (reunião, banco...): não é remanejado
+  prazo_em timestamptz,                              -- prazo pela urgência (tabela prazos)
+  prazo_alertado boolean not null default false,
+  lembrete_para timestamptz,                         -- horário para o qual o lembrete de 10 min já foi enviado
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now()
 );
@@ -138,6 +142,9 @@ create table public.push_inscricoes (
   aparelho text,
   criado_em timestamptz not null default now()
 );
+
+-- Prazo de atendimento por urgência, em horas corridas desde a abertura
+create table public.prazos (importancia text primary key check (importancia in ('baixa','media','alta','urgente')), horas int not null check (horas between 1 and 2000));
 
 -- Configurações que só o servidor lê (endereço das funções, chaves de notificação, segredo interno)
 create table public.config_privada (chave text primary key, valor text not null);
@@ -278,8 +285,8 @@ begin
     t := case when r.status = 'em_andamento' and r.iniciado_em is not null then r.iniciado_em else r.agendado_para end;
     id := r.id;
     peso := case r.importancia when 'urgente' then 4 when 'alta' then 3 when 'media' then 2 else 1 end;
-    movel := r.status = 'aberto' and r.repeticao = 'nenhuma';
-    for s in select * from public.segmentos(t, r.duracao_min) loop
+    movel := r.status = 'aberto' and r.repeticao = 'nenhuma' and not r.compromisso;
+    for s in select * from public.segmentos(t, r.duracao_min) where not r.compromisso union all select t, t + make_interval(mins => r.duracao_min) where r.compromisso loop
       if s.fim > p_desde and s.ini < p_ate then ini := s.ini; fim := s.fim; return next; end if;
     end loop;
     if r.repeticao <> 'nenhuma' and r.agendado_para is not null then
@@ -288,7 +295,7 @@ begin
         i := i + 1; exit when i > 60;
         t := public.proxima_ocorrencia(t, r.repeticao, r.repeticao_dias, r.repeticao_dia_mes);
         exit when t is null or t >= p_ate or (r.repeticao_ate is not null and t > r.repeticao_ate);
-        for s in select * from public.segmentos(t, r.duracao_min) loop
+        for s in select * from public.segmentos(t, r.duracao_min) where not r.compromisso union all select t, t + make_interval(mins => r.duracao_min) where r.compromisso loop
           if s.fim > p_desde then ini := s.ini; fim := s.fim; return next; end if;
         end loop;
       end loop;
@@ -779,7 +786,7 @@ create trigger chamados_fim_repeticao after update of repeticao_ate on public.ch
 -- Avisos: novo chamado (para o administrador) e devolutiva (para quem pediu)
 create or replace function public.avisar_novo_chamado() returns trigger language plpgsql security definer set search_path = ''
 as $$ begin perform public.disparar_aviso('novo', new.id); return null; end $$;
-create trigger chamados_avisar after insert on public.chamados for each row when (new.origem_id is null and not new.registrado_depois) execute function public.avisar_novo_chamado();
+create trigger chamados_avisar after insert on public.chamados for each row when (new.origem_id is null and not new.registrado_depois and not new.compromisso) execute function public.avisar_novo_chamado();
 
 create or replace function public.registrar_devolutiva() returns trigger language plpgsql security definer set search_path = ''
 as $$
@@ -789,7 +796,7 @@ begin
     values (new.id, 'devolutiva', left(new.devolutiva, 300), coalesce((select nome from public.perfis where id = auth.uid()), 'sistema'));
   end if;
   if new.status is distinct from old.status and new.status in ('concluido', 'cancelado')
-     and new.criado_por is not null and new.criado_por is distinct from auth.uid()
+     and not new.compromisso and new.criado_por is not null and new.criado_por is distinct from auth.uid()
      and not (new.status = 'concluido' and new.repeticao <> 'nenhuma' and nullif(btrim(new.devolutiva), '') is null) then
     perform public.disparar_aviso('devolutiva', new.id);
   end if;
@@ -809,11 +816,12 @@ declare
 begin
   while not public.dia_util(prox) loop prox := prox + 1; end loop;
   inicio := (prox + time '07:30') at time zone tz;
-  update public.chamados set status = 'pausado' where status = 'em_andamento';
+  update public.chamados set status = 'concluido' where compromisso and status in ('aberto','pausado','em_andamento') and agendado_para <= fim_hoje;
+  update public.chamados set status = 'pausado' where status = 'em_andamento' and not compromisso;
   for r in
     select c.id, c.duracao_min, c.status from public.chamados c
-    where (c.status = 'pausado' and (c.agendado_para is null or c.agendado_para <= fim_hoje))
-       or (c.status = 'aberto' and c.agendado_para is not null and c.agendado_para <= fim_hoje)
+    where not c.compromisso and ((c.status = 'pausado' and (c.agendado_para is null or c.agendado_para <= fim_hoje))
+       or (c.status = 'aberto' and c.agendado_para is not null and c.agendado_para <= fim_hoje))
     order by (c.status = 'pausado') desc, case c.importancia when 'urgente' then 0 when 'alta' then 1 when 'media' then 2 else 3 end, c.agendado_para nulls first
   loop
     nova := public.proximo_horario_livre(inicio, r.duracao_min, r.id);
@@ -831,6 +839,139 @@ end $$;
 select cron.schedule('chamados-fim-do-expediente', '10 20 * * 1-5', $$select public.rolar_pendentes()$$);
 
 -- ---------------------------------------------------------------------
+-- 5b. COMPROMISSOS, AJUSTE DE HORÁRIO, PRAZOS, LEMBRETES E CÓPIAS
+-- ---------------------------------------------------------------------
+
+-- Prazo calculado na abertura (e recalculado se a urgência mudar)
+create or replace function public.definir_prazo() returns trigger language plpgsql security definer set search_path = ''
+as $
+begin
+  if new.compromisso or new.registrado_depois then new.prazo_em := null; return new; end if;
+  if tg_op = 'INSERT' or new.importancia is distinct from old.importancia then
+    new.prazo_em := new.criado_em + make_interval(hours => coalesce((select horas from public.prazos where importancia = new.importancia), 72));
+    new.prazo_alertado := false;
+  end if;
+  return new;
+end $;
+create trigger chamados_prazo before insert or update of importancia on public.chamados for each row execute function public.definir_prazo();
+
+-- Bloquear horário: cria o compromisso e tira dali o que pode ser remanejado
+create or replace function public.criar_compromisso(p_descricao text, p_inicio timestamptz, p_fim timestamptz, p_repeticao text default 'nenhuma')
+returns jsonb language plpgsql security definer set search_path = ''
+as $
+declare eu public.perfis; v_min int; novo bigint; r record; nova timestamptz; n int := 0;
+  local_ini timestamp := p_inicio at time zone 'America/Sao_Paulo';
+begin
+  if not public.is_admin() then raise exception 'Apenas o administrador bloqueia horários.'; end if;
+  select * into eu from public.perfis where id = auth.uid();
+  if nullif(btrim(p_descricao), '') is null then raise exception 'Escreva o que é o compromisso.'; end if;
+  if p_fim <= p_inicio then raise exception 'O horário de fim precisa ser depois do início.'; end if;
+  if p_fim - p_inicio > interval '10 hours' then raise exception 'Um compromisso pode ter no máximo 10 horas.'; end if;
+  if p_repeticao not in ('nenhuma','diaria','semanal','mensal') then raise exception 'Repetição inválida.'; end if;
+  v_min := ceil(extract(epoch from p_fim - p_inicio) / 60)::int;
+  insert into public.chamados (nome, cargo, criado_por, importancia, tipo, tipo_outro, observacoes, agendado_para, duracao_min, auto_agendado, compromisso,
+                               repeticao, repeticao_dias, repeticao_dia_mes)
+  values (eu.nome, eu.cargo, eu.id, 'media', 'outros', 'Compromisso', btrim(p_descricao), p_inicio, least(600, greatest(5, v_min)), false, true,
+          p_repeticao, case when p_repeticao = 'semanal' then array[extract(dow from local_ini)::smallint] end,
+          case when p_repeticao = 'mensal' then extract(day from local_ini)::smallint end)
+  returning id into novo;
+  for r in
+    select distinct o.id, c.duracao_min from public.ocupacoes(p_inicio, p_fim + interval '1 day', novo) o join public.chamados c on c.id = o.id
+    where o.movel and o.ini < p_fim and o.fim > p_inicio
+  loop
+    nova := public.proximo_horario_livre(greatest(now(), p_fim), r.duracao_min, r.id);
+    update public.chamados set agendado_para = nova, auto_agendado = true where id = r.id;
+    insert into public.chamado_eventos (chamado_id, acao, detalhe, feito_por)
+    values (r.id, 'agenda', 'Remanejado: horário bloqueado para "' || left(btrim(p_descricao), 80) || '"', 'sistema');
+    n := n + 1;
+  end loop;
+  return jsonb_build_object('id', novo, 'remanejados', n);
+end $;
+
+-- Corrigir um trecho real (ex.: esqueceu de finalizar). p_fim nulo mantém em andamento; p_concluir encerra o chamado no horário informado
+create or replace function public.ajustar_sessao(p_sessao_id bigint, p_inicio timestamptz, p_fim timestamptz default null, p_concluir boolean default false)
+returns void language plpgsql security definer set search_path = ''
+as $
+declare s public.chamado_sessoes; c public.chamados; quem text; tz text := 'America/Sao_Paulo'; antes text; total int;
+begin
+  if not public.is_admin() then raise exception 'Apenas o administrador ajusta horários.'; end if;
+  select * into s from public.chamado_sessoes where id = p_sessao_id for update;
+  if s.id is null then raise exception 'Trecho não encontrado.'; end if;
+  select * into c from public.chamados where id = s.chamado_id for update;
+  if p_inicio is null then raise exception 'Informe o início.'; end if;
+  if p_fim is not null and p_fim <= p_inicio then raise exception 'O fim precisa ser depois do início.'; end if;
+  if coalesce(p_fim, p_inicio) > now() + interval '5 minutes' then raise exception 'O horário não pode estar no futuro.'; end if;
+  if s.fim is not null and p_fim is null then raise exception 'Informe o fim do trecho.'; end if;
+  if p_concluir and p_fim is null then raise exception 'Para encerrar, informe o horário de fim.'; end if;
+  if exists (select 1 from public.chamado_sessoes o where o.chamado_id = s.chamado_id and o.id <> s.id
+             and o.inicio < coalesce(p_fim, now()) and coalesce(o.fim, now()) > p_inicio) then
+    raise exception 'Este horário se sobrepõe a outro trecho do mesmo chamado.';
+  end if;
+  quem := coalesce((select nome from public.perfis where id = auth.uid()), 'administrador');
+  antes := to_char(s.inicio at time zone tz, 'DD/MM HH24:MI') || '–' || coalesce(to_char(s.fim at time zone tz, 'HH24:MI'), 'em andamento');
+  update public.chamado_sessoes set inicio = p_inicio, fim = p_fim, manual = true where id = s.id;
+  if s.fim is null and p_fim is not null then
+    update public.chamados set iniciado_em = null where id = c.id;   -- impede o gatilho de somar o tempo até agora
+    update public.chamados set status = case when p_concluir then 'concluido' else 'pausado' end where id = c.id;
+  end if;
+  select coalesce(sum(greatest(1, ceil(extract(epoch from fim - inicio) / 60)))::int, 0) into total
+  from public.chamado_sessoes where chamado_id = c.id and fim is not null;
+  update public.chamados set
+    trabalhado_min = total,
+    iniciado_em = case when status = 'em_andamento' then (select inicio from public.chamado_sessoes where chamado_id = c.id and fim is null)
+                       else (select max(inicio) from public.chamado_sessoes where chamado_id = c.id) end,
+    concluido_em = case when status = 'concluido' then (select max(fim) from public.chamado_sessoes where chamado_id = c.id) else concluido_em end
+  where id = c.id;
+  if s.fim is null and p_fim is not null then
+    update public.chamado_eventos set detalhe = case when p_concluir then 'Finalizado às ' else 'Pausado às ' end
+        || to_char(p_fim at time zone tz, 'HH24:MI') || ', levou ' || public.texto_duracao(total)
+    where id = (select max(id) from public.chamado_eventos where chamado_id = c.id and acao in ('finalizado', 'pausado'));
+  end if;
+  insert into public.chamado_eventos (chamado_id, acao, detalhe, feito_por)
+  values (c.id, 'manual', 'Horário real ajustado: ' || antes || ' → ' || to_char(p_inicio at time zone tz, 'DD/MM HH24:MI') || '–'
+          || coalesce(to_char(p_fim at time zone tz, 'HH24:MI'), 'em andamento') || case when p_concluir then ' (encerrado)' else '' end, quem);
+end $;
+
+-- A cada 5 minutos: lembrete 10 min antes e alerta de prazo vencendo em 30 min
+create or replace function public.tarefas_periodicas() returns int language plpgsql security definer set search_path = ''
+as $
+declare r record; n int := 0;
+begin
+  for r in select id, agendado_para from public.chamados
+           where status in ('aberto', 'pausado') and agendado_para >= now() + interval '4 minutes' and agendado_para < now() + interval '11 minutes'
+             and lembrete_para is distinct from agendado_para loop
+    update public.chamados set lembrete_para = r.agendado_para where id = r.id;
+    perform public.disparar_aviso('lembrete', r.id); n := n + 1;
+  end loop;
+  for r in select id from public.chamados
+           where status in ('aberto', 'em_andamento', 'pausado') and prazo_em is not null and not prazo_alertado and prazo_em <= now() + interval '30 minutes' loop
+    update public.chamados set prazo_alertado = true where id = r.id;
+    perform public.disparar_aviso('prazo', r.id); n := n + 1;
+  end loop;
+  return n;
+end $;
+
+-- 07:30: resumo do dia (só em dia útil)
+create or replace function public.resumo_do_dia() returns void language plpgsql security definer set search_path = ''
+as $ begin if public.dia_util((now() at time zone 'America/Sao_Paulo')::date) then perform public.disparar_aviso('resumo', 0); end if; end $;
+
+-- Sexta 18:00: cópia de segurança (função "backup"; endereço em config_privada.url_backup)
+create or replace function public.disparar_backup() returns void language plpgsql security definer set search_path = ''
+as $
+declare u text := (select valor from public.config_privada where chave = 'url_backup');
+begin
+  if u is null then return; end if;
+  perform net.http_post(url := u,
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-segredo', (select valor from public.config_privada where chave = 'segredo_avisos')),
+    body := jsonb_build_object('origem', 'semanal'), timeout_milliseconds := 60000);
+end $;
+
+-- horários em UTC (Brasília = UTC-3)
+select cron.schedule('chamados-lembretes-e-prazos', '*/5 10-21 * * 1-5', $select public.tarefas_periodicas()$);
+select cron.schedule('chamados-resumo-do-dia', '30 10 * * 1-5', $select public.resumo_do_dia()$);
+select cron.schedule('chamados-backup-semanal', '0 21 * * 5', $select public.disparar_backup()$);
+
+-- ---------------------------------------------------------------------
 -- 6. REGRAS DE ACESSO (RLS) E PERMISSÕES
 -- ---------------------------------------------------------------------
 
@@ -844,6 +985,7 @@ alter table public.dias_sem_expediente enable row level security;
 alter table public.push_inscricoes enable row level security;
 alter table public.config_privada enable row level security;   -- sem políticas: ninguém lê pelo site
 alter table public.abertura_limite enable row level security;  -- idem
+alter table public.prazos enable row level security;
 
 create policy "ve o proprio perfil ou admin ve todos" on public.perfis for select to authenticated using (id = (select auth.uid()) or (select public.is_admin()));
 create policy "admin edita perfis" on public.perfis for update to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
@@ -865,6 +1007,9 @@ create policy "admin inclui" on public.dias_sem_expediente for insert to authent
 create policy "admin altera" on public.dias_sem_expediente for update to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
 create policy "admin remove" on public.dias_sem_expediente for delete to authenticated using ((select public.is_admin()));
 
+create policy "contas ativas veem os prazos" on public.prazos for select to authenticated using (true);
+create policy "admin altera prazos" on public.prazos for update to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
+
 create policy "ve os proprios aparelhos" on public.push_inscricoes for select to authenticated using (user_id = (select auth.uid()));
 
 -- Ninguém sem login acessa nada
@@ -874,6 +1019,7 @@ grant select, update, delete on public.chamados to authenticated;
 grant select on public.chamado_eventos, public.chamado_sessoes, public.sugestoes, public.push_inscricoes to authenticated;
 grant select, delete on public.chamado_anexos to authenticated;
 grant select, insert, update, delete on public.dias_sem_expediente to authenticated;
+grant select, update on public.prazos to authenticated;
 revoke all on public.config_privada, public.abertura_limite from authenticated;
 
 -- Funções: fechadas por padrão, abertas só as que o site chama
@@ -885,7 +1031,8 @@ grant execute on function
   public.cancelar_chamado(bigint,text,text), public.avaliar_chamado(bigint,smallint,text),
   public.sugerir_mudanca(bigint,timestamptz,text,smallint,text), public.sugerir_lote(jsonb,text),
   public.decidir_sugestao(bigint,boolean,text), public.decidir_lote(uuid,boolean,text),
-  public.registrar_anexo(text,text,text,int), public.registrar_atividade_feita(text,text,timestamptz,timestamptz,text,text), public.salvar_inscricao(text,text,text,text), public.remover_inscricao(text)
+  public.registrar_anexo(text,text,text,int), public.registrar_atividade_feita(text,text,timestamptz,timestamptz,text,text),
+  public.criar_compromisso(text,timestamptz,timestamptz,text), public.ajustar_sessao(bigint,timestamptz,timestamptz,boolean), public.salvar_inscricao(text,text,text,text), public.remover_inscricao(text)
 to authenticated;
 grant execute on function public.existe_admin() to anon, authenticated;   -- a tela de login usa no primeiro acesso
 
@@ -900,6 +1047,12 @@ values ('anexos', 'anexos', false, 10485760, array[
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword'])
 on conflict (id) do nothing;
+
+-- Cópias de segurança: só administradores listam e baixam; quem grava é a função "backup"
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('backups', 'backups', false, 52428800, array['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
+on conflict (id) do nothing;
+create policy "backups: admin abre" on storage.objects for select to authenticated using (bucket_id = 'backups' and public.is_admin());
 
 -- A pasta de cada arquivo é o número do chamado: anexos/123/arquivo.pdf
 create policy "anexos: enviar" on storage.objects for insert to authenticated
@@ -916,6 +1069,8 @@ create policy "anexos: remover" on storage.objects for delete to authenticated
 -- Segredo interno entre o banco e a função de avisos (gerado aleatoriamente)
 insert into public.config_privada (chave, valor)
 values ('segredo_avisos', replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''));
+
+insert into public.prazos (importancia, horas) values ('urgente', 2), ('alta', 24), ('media', 72), ('baixa', 168);
 
 -- Feriados nacionais (inclua os da sua cidade pela tela "Feriados e folgas")
 insert into public.dias_sem_expediente (data, descricao) values

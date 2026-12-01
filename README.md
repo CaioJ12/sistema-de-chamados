@@ -16,7 +16,7 @@ O sistema tem três tipos de acesso, e a diferença entre eles é o que mais pes
 
 **Diretoria e Gerência** veem a agenda e o histórico, mas não mexem em nada. Podem sugerir mudanças: num chamado só, pela ficha, ou reorganizando o dia inteiro num rascunho e enviando tudo como uma proposta. A agenda só muda se a administradora aceitar.
 
-**A administradora** é quem cumpre os chamados. Ela tem tudo: agenda com arrastar e esticar blocos, botões de iniciar, pausar, retomar e finalizar, devolutiva para quem pediu, aceite ou recusa de sugestões, cadastro de pessoas, feriados e folgas, e exportação do histórico em PDF ou Excel.
+**A administradora** é quem cumpre os chamados. Ela tem tudo: agenda com arrastar e esticar blocos, botões de iniciar, pausar, retomar e finalizar, horários bloqueados para compromissos, devolutiva para quem pediu, aceite ou recusa de sugestões, cadastro de pessoas, feriados e folgas, cópias de segurança e exportação do histórico em PDF ou Excel.
 
 ## As regras da agenda
 
@@ -28,10 +28,18 @@ O expediente configurado é de segunda a sexta, das 07:30 às 17:08, com almoço
 - Feriados, folgas e fins de semana são pulados pelo encaixe automático, pelas repetições e pela passagem de pendências.
 - Às 17:10 de cada dia útil, uma rotina no banco pausa o que ficou em andamento (guardando o tempo já trabalhado) e passa tudo que não foi concluído para o primeiro horário livre do próximo dia útil.
 - "Organizar por relevância" reencaixa a fila do mais urgente para o menos urgente, sem tocar no que foi posicionado à mão, no que tem data escolhida por quem pediu e nas tarefas que se repetem.
+- Compromissos (reunião, ida ao banco, consulta) bloqueiam o horário. Ninguém é encaixado ali, e o que já estava naquele intervalo é remanejado para o próximo horário livre. Um compromisso pode se repetir toda semana, todo dia útil ou todo mês.
+- Cada chamado tem prazo pela urgência: urgente em 2 horas, alta em 1 dia, média em 3 dias e baixa em 7 dias, contados da abertura. Se a tarefa passa do prazo, ela continua na agenda, mas o trecho depois do prazo fica vermelho, com uma linha na hora em que venceu e quanto passou. A lista tem as visões "Prazo estourado" e "Prazo vence hoje", e o Excel diz se cada chamado foi concluído dentro do prazo.
 
 A aba Histórico mostra o oposto da agenda: em vez do que estava previsto, mostra o que aconteceu. Cada bloco colorido é um trecho real de trabalho, de quando alguém clicou em Iniciar ou Retomar até Pausar ou Finalizar. Duas tarefas feitas ao mesmo tempo aparecem lado a lado, e o topo mostra as horas trabalhadas na semana e a média das avaliações.
 
+A agenda também avisa: às 07:30 chega um resumo do dia no celular (quantas tarefas, quantas urgentes, a primeira do dia e os prazos que vencem), 10 minutos antes de cada tarefa ou compromisso chega um lembrete, e 30 minutos antes de um prazo vencer chega um alerta.
+
 Nem tudo o que se faz num dia vira chamado. Pelo botão "＋ Atividade feita", a administradora lança depois algo que já fez, como "Limpei o escritório, das 16:10 às 16:55". Essa atividade aparece listrada na agenda e no histórico, para não se confundir com o tempo cronometrado, e o histórico do chamado ganha a tag "Editado manualmente" com o dia e a hora do lançamento. O banco só aceita lançamentos no passado, com no máximo 12 horas, e eles não disparam aviso de chamado novo.
+
+O mesmo vale para quem esquece de clicar em Finalizar. Na ficha do chamado, cada trecho de trabalho real pode ser ajustado, e um chamado que ficou "em andamento" pode ser encerrado no horário certo. O tempo trabalhado é recalculado, o trecho fica listrado e o histórico registra o horário antes e depois do ajuste.
+
+Na lista, além da busca por texto, dá para filtrar por quem pediu e por período de abertura (hoje, 7 dias, 30 dias, este mês, mês passado ou entre duas datas). E toda sexta às 18:00 o sistema gera sozinho uma cópia de segurança em Excel, com todo o histórico, guardada num bucket privado; a administradora baixa as 12 mais recentes em Minha conta.
 
 ## Como é feito
 
@@ -47,14 +55,14 @@ Não há framework nem etapa de build. O site é HTML, CSS e JavaScript puro, di
 | `meus.js`, `anexos.js`, `avisos.js` | área de quem pede, anexos e notificações |
 | `sw.js`, `manifest.json` | notificações com o site fechado e instalação no celular |
 | `demo.js` | o "banco de mentira" usado na demonstração |
-| `supabase/schema.sql` | banco completo: tabelas, regras de acesso, funções e rotina das 17:10 |
-| `supabase/functions/` | duas funções de servidor: cadastro de pessoas e envio de notificações |
+| `supabase/schema.sql` | banco completo: tabelas, regras de acesso, funções e rotinas agendadas |
+| `supabase/functions/` | três funções de servidor: cadastro de pessoas, notificações e cópia de segurança |
 
 O back-end é o [Supabase](https://supabase.com): Postgres, login, armazenamento de arquivos e funções. Quase toda a lógica de negócio está no banco, em funções SQL. O site chama `abrir_chamado`, e é o banco que decide o horário, verifica conflito com o almoço e com feriados e remaneja o pedido menos urgente. Assim a regra vale igual para todo mundo, e ninguém consegue contorná-la mexendo no navegador.
 
 A privacidade também fica no banco. As regras de acesso (Row Level Security) fazem com que uma conta do Comercial receba zero linhas ao consultar a tabela de chamados, mesmo que tente pelo console do navegador. Os anexos ficam num bucket privado, e o link de cada arquivo dura cinco minutos.
 
-As notificações usam Web Push, sem serviço pago: o banco chama a função `avisos` quando um chamado é aberto, cancelado, concluído ou avaliado, e ela envia para os aparelhos inscritos. No iPhone, a pessoa precisa antes adicionar o site à tela de início (é uma exigência da Apple).
+As notificações usam Web Push, sem serviço pago: o banco chama a função `avisos` quando um chamado é aberto, cancelado, concluído ou avaliado, e também pelas rotinas agendadas (resumo das 07:30, lembretes e alertas de prazo a cada 5 minutos). A função envia para os aparelhos inscritos. No iPhone, a pessoa precisa antes adicionar o site à tela de início (é uma exigência da Apple).
 
 O PDF e o Excel do histórico são gerados no próprio navegador, com [jsPDF](https://github.com/parallax/jsPDF) e [SheetJS](https://sheetjs.com).
 
@@ -83,19 +91,21 @@ Leva uns 20 minutos. Você vai precisar de uma conta gratuita no Supabase e de a
    supabase link --project-ref SEU-PROJETO
    supabase functions deploy gerenciar-pessoas
    supabase functions deploy avisos --no-verify-jwt
+   supabase functions deploy backup --no-verify-jwt
    supabase secrets set SITE_URL=https://endereco-do-seu-site
    ```
 
-   A função `avisos` não usa a verificação padrão de login porque é chamada pelo próprio banco. Ela confere um segredo interno que o `schema.sql` gerou.
+   As funções `avisos` e `backup` não usam a verificação padrão de login porque são chamadas pelo próprio banco. Elas conferem um segredo interno que o `schema.sql` gerou (e a `backup` também aceita um administrador logado).
 
-4. **Ligue os avisos ao banco.** De volta ao *SQL Editor*, informe o endereço da função que você acabou de publicar:
+4. **Ligue as funções ao banco.** De volta ao *SQL Editor*, informe os endereços das funções que você acabou de publicar:
 
    ```sql
-   insert into public.config_privada (chave, valor)
-   values ('url_avisos', 'https://SEU-PROJETO.supabase.co/functions/v1/avisos');
+   insert into public.config_privada (chave, valor) values
+     ('url_avisos', 'https://SEU-PROJETO.supabase.co/functions/v1/avisos'),
+     ('url_backup', 'https://SEU-PROJETO.supabase.co/functions/v1/backup');
    ```
 
-   Sem essa linha o sistema funciona normalmente, só não envia notificações.
+   Sem essas linhas o sistema funciona normalmente, só não envia notificações nem gera a cópia semanal sozinho.
 
 5. **Configure o site.** Em `config.js`, troque `demo: true` por `demo: false` e preencha `url` e `anonKey` com os valores de *Project Settings → API*. A chave `anon` pode ficar no código público: quem protege os dados são as regras do banco.
 
@@ -108,7 +118,8 @@ Leva uns 20 minutos. Você vai precisar de uma conta gratuita no Supabase e de a
 - **Horário de trabalho e almoço**: em `agenda.js` (constante `JORNADA`) e nas funções `segmentos` e `proximo_horario_livre` do `schema.sql`. Os dois lugares precisam ter os mesmos horários.
 - **Cargos e quem vê a agenda**: `cargos` e `cargosAgenda` em `config.js`, a restrição `perfis_cargo_check` e a função `pode_ver_agenda` no banco.
 - **Tipos de chamado e cores**: o objeto `CH` em `config.js` e a restrição de `tipo` na tabela `chamados`.
-- **Horário da rotina de fim do dia**: a linha `cron.schedule` no fim do `schema.sql` (o horário é em UTC).
+- **Prazos por urgência**: a tabela `prazos` (horas de cada nível). Mudar ali já vale para os chamados novos.
+- **Horários das rotinas** (fim do dia, resumo, lembretes, cópia semanal): as linhas `cron.schedule` do `schema.sql`, em UTC.
 
 ## Limitações conhecidas
 

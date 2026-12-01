@@ -510,3 +510,21 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .blk.manual .t, .blk.done.manual .t { text-decoration: none; }
 .blk.real.manual .blk-s { color: var(--ink-2); }
 .pill.tag-manual { --c: #566170; background: repeating-linear-gradient(135deg, color-mix(in srgb, #566170 16%, transparent) 0 4px, transparent 4px 8px); border: 1px dashed color-mix(in srgb, #566170 50%, transparent); }
+
+/* ---------- compromisso, prazo, filtros ---------- */
+.blk.compromisso { background: #2b3038; color: #fff; border: 1px solid #2b3038; box-shadow: none; }
+.blk.compromisso .blk-s { color: rgba(255,255,255,.8); }
+.blk.compromisso.done { opacity: .45; }
+.blk.compromisso .t { text-decoration: none !important; }
+.blk.sla { box-shadow: inset 4px 0 0 var(--c), 0 0 0 1.5px #d92d20; }
+.clock.compromisso-box { border-color: #2b3038; background: color-mix(in srgb, #2b3038 8%, var(--surface)); }
+.filters.periodo { margin-top: -6px; }
+.sess-form { margin-top: 6px; padding: 10px; border: 1px dashed var(--line); border-radius: var(--r-md); background: var(--sunk); }
+.sess-aj { display: block; margin-top: 4px; }
+
+/* ---------- trecho depois do prazo ---------- */
+.prazo-passou { position: absolute; left: 0; right: 0; pointer-events: none; z-index: 1;
+  background: repeating-linear-gradient(135deg, rgba(217,45,32,.30) 0 6px, rgba(217,45,32,.20) 6px 12px); }
+.prazo-passou.com-linha { border-top: 2px solid #d92d20; }
+.prazo-passou span { position: absolute; right: 4px; bottom: 2px; font-size: .68rem; font-weight: 700; color: #fff; background: #d92d20; padding: 0 5px; border-radius: 4px; white-space: nowrap; }
+.blk .blk-h, .blk .blk-s { position: relative; z-index: 2; }

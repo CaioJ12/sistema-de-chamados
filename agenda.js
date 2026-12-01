@@ -87,6 +87,7 @@ function viewAgenda() {
       <div class="when mini" role="group" aria-label="Visualização">
         <button type="button" data-m="dia">Dia</button><button type="button" data-m="semana">Semana</button>
       </div>
+      <button class="btn quiet sm" id="agBloq" title="Reunião, banco, consulta…">＋ Bloquear horário</button>
       <button class="btn quiet sm" id="agManual" title="Lançar algo que você já fez">＋ Atividade feita</button>
       <button class="btn quiet sm" id="agFeriados">Feriados e folgas</button>
       <button class="btn sm" id="agOrganizar">Organizar por relevância</button>
@@ -104,6 +105,7 @@ function viewAgenda() {
   $("agOrganizar").onclick = organizar;
   if (ehAdmin()) $("agFeriados").onclick = abrirFeriados; else $("agFeriados").remove();
   if (ehAdmin()) $("agManual").onclick = () => abrirAtividadeFeita(); else $("agManual").remove();
+  if (ehAdmin()) $("agBloq").onclick = () => abrirCompromisso(); else $("agBloq").remove();
   if (!ehAdmin()) { $("agOrganizar").textContent = "Reorganizar agenda"; $("agOrganizar").onclick = () => { if (!S.sobre) iniciarRascunho(); }; }
   if (AG.modo === "dia" && !ehUtil(AG.ref)) moverRef(1);
   renderAgenda();
@@ -134,10 +136,12 @@ function renderAgenda() {
     }
     const partes = [];
     for (const it of itens) {
-      const sg = it.c.registrado_depois ? [[it.ini, it.ini + (it.c.trabalhado_min || it.c.duracao_min || 30)]] : segMin(it.ini, it.c.duracao_min || 30);
+      const sg = it.c.registrado_depois ? [[it.ini, it.ini + (it.c.trabalhado_min || it.c.duracao_min || 30)]]
+        : it.c.compromisso ? [[it.ini, it.ini + (it.c.duracao_min || 30)]] : segMin(it.ini, it.c.duracao_min || 30);
       sg.forEach(([a, b], k) => partes.push({ ...it, inicio: it.ini, termino: sg[sg.length - 1][1], ini: a, fim: b, dur: b - a, parte: k, partes: sg.length }));
     }
     itens.length = 0; itens.push(...partes);
+    itens.forEach((it) => (it.dia = dia));
     const ocupado = itens.filter((i) => !i.proj ? ativo(i.c) : true).reduce((s, i) => s + i.dur, 0);
     // concluída antes do fim previsto + outra tarefa no tempo que sobrou: dividem o mesmo espaço na diagonal
     const { pares, resto } = parearDivididos(itens);
@@ -195,14 +199,15 @@ function bloco(it, y) {
   const c = it.c, t = CH.tipo[c.tipo], top = Math.max(0, y(it.ini)), h = Math.max(22, it.dur * PPM - 2);
   const atras = !it.proj && c.status === "aberto" && atrasado(c);
   const cls = ["blk", it.proj ? "proj" : "", c.status === "concluido" ? "done" : "", c.status === "em_andamento" ? "run" : "",
-    c.importancia === "urgente" && ativo(c) ? "urg" : "", atras ? "late" : "", h < 40 ? "tiny" : "", !it.proj && S.sobre?.alterados.has(c.id) ? "changed" : "", c.registrado_depois ? "manual" : ""].join(" ");
+    c.importancia === "urgente" && ativo(c) ? "urg" : "", atras ? "late" : "", h < 40 ? "tiny" : "", !it.proj && S.sobre?.alterados.has(c.id) ? "changed" : "", c.registrado_depois ? "manual" : "", c.compromisso ? "compromisso" : "", !it.proj && ativo(c) && c.prazo_em && new Date(c.prazo_em) < new Date() ? "sla" : ""].join(" ");
   const titulo = c.observacoes ? c.observacoes.split("\n")[0] : tipoNome(c);
   const w = 100 / (it.lanes || 1);
   return `<div class="${cls}" data-id="${c.id}" ${it.proj ? "" : 'tabindex="0"'} role="button"
       style="--c:${t.cor};top:${top}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w}% - 4px)"
       title="${esc(`#${c.id} ${titulo} (${hhmm(it.inicio)}–${hhmm(it.termino)}${it.partes > 1 ? ", com pausa no almoço" : ""})${it.proj ? ", repetição prevista" : c.auto_agendado ? ", posicionado automaticamente" : ""}`)}">
-    <div class="blk-h">${meter(c.importancia)}${!it.proj && ehAdmin() && sugestoesPendentesDe(c.id).length ? '<span class="sg-dot" title="Sugestão pendente">💬</span>' : ""}<span class="t">${c.status === "em_andamento" ? "▶ " : c.status === "concluido" ? "✓ " : ""}${esc(titulo)}</span></div>
+    <div class="blk-h">${meter(c.importancia)}${!it.proj && ehAdmin() && sugestoesPendentesDe(c.id).length ? '<span class="sg-dot" title="Sugestão pendente">💬</span>' : ""}<span class="t">${c.compromisso ? "📌 " : c.status === "em_andamento" ? "▶ " : c.status === "concluido" ? "✓ " : ""}${!it.proj && ativo(c) && c.prazo_em && new Date(c.prazo_em) < new Date() ? "⏱ " : ""}${esc(titulo)}</span></div>
     <div class="blk-s num">${it.partes > 1 ? (it.parte === 0 ? `${hhmm(it.ini)}–${hhmm(it.fim)}, continua ${hhmm(JORNADA.almocoFim)}` : `continuação até ${hhmm(it.fim)}`) : `${hhmm(it.ini)}–${hhmm(it.fim)}, ${esc(tipoNome(c))}`}${it.proj ? " 🔁" : ""}</div>
+    ${faixaPrazo(it)}
     ${it.proj || c.status === "concluido" || it.parte !== it.partes - 1 ? "" : '<div class="rs" aria-hidden="true"></div>'}
   </div>`;
 }
@@ -372,8 +377,9 @@ function planejar(C, agora = new Date()) {
     if (!ativo(c) || ids.has(c.id)) continue;
     const dur = (c.duracao_min || 30) * 60000;
     const ini = c.status === "em_andamento" && c.iniciado_em ? new Date(c.iniciado_em) : c.agendado_para ? new Date(c.agendado_para) : null;
-    if (ini) ocupados.push(...segMs(ini, c.duracao_min || 30));
-    for (const p of projecoes(c, horizonte)) ocupados.push(...segMs(p, c.duracao_min || 30));
+    const blocoDe = (d) => (c.compromisso ? [[d.getTime(), d.getTime() + (c.duracao_min || 30) * 60000]] : segMs(d, c.duracao_min || 30));
+    if (ini) ocupados.push(...blocoDe(ini));
+    for (const p of projecoes(c, horizonte)) ocupados.push(...blocoDe(p));
   }
   const plano = [], semLugar = [];
   for (const c of candidatos) {
@@ -556,4 +562,66 @@ function abrirAtividadeFeita(dia) {
     AG.ref = a;
     await carregarPainel();
   };
+}
+
+/* ---------- bloquear horário (compromisso), só admin ---------- */
+function abrirCompromisso() {
+  const d = new Date(AG.ref);
+  const dia = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  $("sheetRoot").innerHTML = `
+  <div class="scrim" id="scrim"></div>
+  <aside class="sheet" role="dialog" aria-modal="true" aria-labelledby="cpT">
+    <div class="sheet-head"><div class="band" style="--c:var(--ink)"><small>Ninguém é encaixado neste horário</small><h2 id="cpT">Bloquear horário</h2></div>
+      <button class="x" id="shX" aria-label="Fechar">✕</button></div>
+    <form class="sheet-body" id="fCp" novalidate>
+      <p style="color:var(--muted);margin:0 0 16px">Para reuniões, ida ao banco, consultas ou qualquer horário seu. Os chamados que estiverem nesse intervalo são remanejados para o próximo horário livre.</p>
+      <label class="field"><span>O que é</span><input class="input" id="cpDesc" maxlength="200" placeholder="Ex.: Reunião com o contador" /></label>
+      <div class="row2">
+        <label class="field"><span>Dia</span><input class="input" type="date" id="cpDia" value="${dia}" /></label>
+        <div class="row2" style="gap:8px">
+          <label class="field"><span>Início</span><input class="input" type="time" id="cpIni" /></label>
+          <label class="field"><span>Fim</span><input class="input" type="time" id="cpFim" /></label>
+        </div>
+      </div>
+      <label class="field"><span>Repetir</span><select class="input" id="cpRep">
+        <option value="nenhuma">Não repete</option><option value="semanal">Toda semana, no mesmo dia</option>
+        <option value="diaria">Todo dia útil</option><option value="mensal">Todo mês, no mesmo dia</option></select></label>
+      <button class="btn full" id="cpOk">Bloquear horário</button>
+      <div id="cpMsg" role="alert"></div>
+    </form>
+  </aside>`;
+  $("scrim").onclick = fecharFicha; $("shX").onclick = fecharFicha; $("cpDesc").focus();
+  $("fCp").onsubmit = async (e) => {
+    e.preventDefault();
+    const erro = (t) => ($("cpMsg").innerHTML = `<div class="alert err">${esc(t)}</div>`);
+    const desc = $("cpDesc").value.trim(), dia = $("cpDia").value, ini = $("cpIni").value, fim = $("cpFim").value;
+    if (!desc) return erro("Escreva o que é o compromisso.");
+    if (!dia || !ini || !fim) return erro("Preencha o dia, o início e o fim.");
+    const a = new Date(`${dia}T${ini}`), b = new Date(`${dia}T${fim}`);
+    if (b <= a) return erro("O horário de fim precisa ser depois do início.");
+    $("cpOk").disabled = true;
+    const { data, error } = await sb.rpc("criar_compromisso", { p_descricao: desc, p_inicio: a.toISOString(), p_fim: b.toISOString(), p_repeticao: $("cpRep").value });
+    $("cpOk").disabled = false;
+    if (error) return erro(error.message);
+    fecharFicha();
+    toast(`Horário bloqueado: ${ini}–${fim}${data?.remanejados ? `, ${data.remanejados} chamado${data.remanejados > 1 ? "s remanejados" : " remanejado"}` : ""}`);
+    AG.ref = a;
+    await carregarPainel();
+  };
+}
+
+/* ---------- tempo além do prazo (em vermelho) ----------
+   Se o prazo do chamado cai dentro do bloco (ou antes dele), o trecho depois do prazo fica vermelho,
+   com uma linha na hora do prazo e quanto passou. Vale na Agenda e na aba Histórico. */
+function faixaPrazo(it) {
+  const c = it.c;
+  if (!c.prazo_em || c.compromisso || it.proj || !it.dia) return "";
+  const p = new Date(c.prazo_em), d0 = inicioDia(it.dia).getTime();
+  const pm = (p.getTime() - d0) / 60000;                 // minuto do dia em que vence (pode ser de outro dia)
+  if (pm >= it.fim) return "";                            // o bloco termina antes do prazo
+  const de = Math.max(pm, it.ini);
+  const topo = (de - it.ini) * PPM, altura = Math.max(3, (it.fim - de) * PPM);
+  const passou = d0 + it.fim * 60000 - p.getTime();
+  return `<div class="prazo-passou ${pm > it.ini ? "com-linha" : ""}" style="top:${topo}px;height:${altura}px" title="Prazo: ${CH.fmt(p)}">
+    ${altura >= 15 ? `<span>+${duracao(passou)} além do prazo</span>` : ""}</div>`;
 }

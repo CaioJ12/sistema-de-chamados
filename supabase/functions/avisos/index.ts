@@ -4,6 +4,9 @@
 //  "cancelado"    → avisa os administradores de um cancelamento          (chamada pelo banco)
 //  "avaliacao"    → avisa os administradores de uma avaliação            (chamada pelo banco)
 //  "devolutiva"   → avisa quem pediu que o chamado foi concluído/cancelado (chamada pelo banco)
+//  "lembrete"     → 10 min antes de uma tarefa ou compromisso           (chamada pelo banco)
+//  "prazo"        → prazo de um chamado vence em 30 min                  (chamada pelo banco)
+//  "resumo"       → resumo do dia às 07:30                                (chamada pelo banco)
 //  "teste"        → a pessoa logada manda um aviso de teste para si mesma
 // As chaves VAPID são geradas na primeira execução e guardadas em config_privada.
 // Variável opcional: SITE_URL (endereço do site, usado como "assunto" das notificações).
@@ -68,6 +71,29 @@ async function inscricoesDosAdmins(): Promise<Insc[]> {
 const TIPOS: Record<string, string> = { pagamento: "Pagamento", a_receber: "A receber", cadastrar: "Cadastrar", ligar: "Ligar para", procurar: "Procurar", nfe: "NFe", outros: "Outros" };
 const IMP: Record<string, string> = { baixa: "🟢", media: "🟡", alta: "🟠", urgente: "🔴" };
 const MOTIVOS: Record<string, string> = { ja_resolvido: "Já resolvido", obsoleto: "Obsoleto", outro: "Outro" };
+const hora = (d: string) => new Date(d).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+const titulo = (c: Record<string, unknown>) => (c.observacoes ? String(c.observacoes).split("\n")[0].slice(0, 80) : (c.tipo === "outros" && c.tipo_outro ? String(c.tipo_outro) : TIPOS[String(c.tipo)] ?? ""));
+
+// Resumo do dia: o que está marcado para hoje (fuso de Brasília), prazos que vencem e fila
+async function resumoDoDia() {
+  const brt = new Date(Date.now() - 3 * 3600e3);
+  const d0 = new Date(Date.UTC(brt.getUTCFullYear(), brt.getUTCMonth(), brt.getUTCDate(), 3, 0)), d1 = new Date(d0.getTime() + 864e5);
+  const { data: hoje } = await admin.from("chamados").select("*").in("status", ["aberto", "em_andamento", "pausado"])
+    .gte("agendado_para", d0.toISOString()).lt("agendado_para", d1.toISOString()).order("agendado_para");
+  const { count: fila } = await admin.from("chamados").select("id", { count: "exact", head: true }).eq("status", "aberto").is("agendado_para", null);
+  const { count: prazos } = await admin.from("chamados").select("id", { count: "exact", head: true }).in("status", ["aberto", "em_andamento", "pausado"]).lt("prazo_em", d1.toISOString());
+  const lista = hoje || [];
+  const tarefas = lista.filter((c) => !c.compromisso), comp = lista.filter((c) => c.compromisso);
+  const urg = tarefas.filter((c) => c.importancia === "urgente").length;
+  const title = lista.length
+    ? `☀️ Hoje: ${tarefas.length} tarefa${tarefas.length === 1 ? "" : "s"}${urg ? `, ${urg} urgente${urg > 1 ? "s" : ""}` : ""}${comp.length ? ` e ${comp.length} compromisso${comp.length > 1 ? "s" : ""}` : ""}`
+    : "☀️ Hoje a agenda está livre";
+  const linhas = [];
+  if (lista[0]) linhas.push(`Primeira: ${hora(lista[0].agendado_para)} ${titulo(lista[0])}`);
+  if (prazos) linhas.push(`${prazos} prazo${prazos > 1 ? "s" : ""} vence${prazos > 1 ? "m" : ""} até o fim do dia`);
+  if (fila) linhas.push(`${fila} na fila sem horário`);
+  return enviar(await inscricoesDosAdmins(), { title, body: linhas.join("\n") || "Bom trabalho!", url: "./", tag: "resumo-do-dia" });
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -78,11 +104,12 @@ Deno.serve(async (req) => {
   try {
     if (acao === "chave") return json({ publicKey: await prepararVapid() });
 
-    if (["novo", "cancelado", "devolutiva", "avaliacao"].includes(acao)) {
+    if (["novo", "cancelado", "devolutiva", "avaliacao", "lembrete", "prazo", "resumo"].includes(acao)) {
       // só o banco conhece este segredo
       const segredo = await cfg("segredo_avisos");
       if (!segredo || req.headers.get("x-segredo") !== segredo) return json({ error: "não autorizado" }, 401);
       await prepararVapid();
+      if (acao === "resumo") return json(await resumoDoDia());
       const { data: c } = await admin.from("chamados").select("*").eq("id", body.id).maybeSingle();
       if (!c) return json({ error: "chamado não encontrado" }, 404);
       const tipo = c.tipo === "outros" && c.tipo_outro ? c.tipo_outro : TIPOS[c.tipo] ?? c.tipo;
@@ -104,6 +131,24 @@ Deno.serve(async (req) => {
 
       const subs = await inscricoesDosAdmins();
       if (!subs.length) return json({ enviados: 0 });
+
+      if (acao === "lembrete") {
+        const fim = new Date(new Date(c.agendado_para).getTime() + (c.duracao_min || 30) * 60000).toISOString();
+        return json(await enviar(subs, {
+          title: c.compromisso ? `📌 Em 10 min: ${titulo(c)}` : `⏰ Em 10 min: ${titulo(c)}`,
+          body: `${hora(c.agendado_para)}–${hora(fim)}${c.compromisso ? ", compromisso" : `, ${tipo}. De ${c.nome}`}`,
+          url: `./?chamado=${c.id}`, tag: `lembrete-${c.id}`,
+        }));
+      }
+
+      if (acao === "prazo") {
+        const venceu = new Date(c.prazo_em) <= new Date();
+        return json(await enviar(subs, {
+          title: `⏱ ${venceu ? "Prazo vencido" : "Prazo vence às " + hora(c.prazo_em)}: #${c.id}`,
+          body: `${titulo(c)}\n${IMP[c.importancia] ?? ""} ${c.importancia}, de ${c.nome}`,
+          url: `./?chamado=${c.id}`, tag: `prazo-${c.id}`,
+        }, true));
+      }
 
       if (acao === "avaliacao") {
         const n = Number(c.avaliacao_nota) || 0;
