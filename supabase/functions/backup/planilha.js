@@ -8,6 +8,8 @@ const STATUS = { aberto: "Aberto", em_andamento: "Em andamento", pausado: "Pausa
 const MOTIVOS = { ja_resolvido: "Já resolvido", obsoleto: "Obsoleto", outro: "Outro" };
 const REP = { nenhuma: "", diaria: "Todo dia útil", semanal: "Toda semana", mensal: "Todo mês" };
 const DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+const EVENTOS = { iniciado: "Iniciado", finalizado: "Finalizado", aberto: "Aberto", status: "Status", agenda: "Agenda", importancia: "Urgência", nota: "Anotação", recorrencia: "Repetição",
+  sugestao: "Sugestão", pausado: "Pausado", cancelado: "Cancelamento", devolutiva: "Devolutiva", avaliacao: "Avaliação", manual: "Editado manualmente", anexo: "Anexo" };
 
 const H3 = 3 * 3600e3;                                     // Brasília = UTC−3 (sem horário de verão)
 const ms = (v) => (v ? new Date(v).getTime() : null);
@@ -25,7 +27,9 @@ const paraMin = (t) => { const [h, m] = String(t).split(":").map(Number); return
 const COR = { tinta: "FF15181E", cinza: "FF646D7A", linha: "FFD9DDE3", zebra: "FFF6F7F8", bom: "FF1F9D55", ruim: "FFD92D20", aviso: "FFE0A100", barra: "FF2563EB" };
 
 export async function montarPlanilha(ExcelJS, d) {
-  const { chamados, eventos, sessoes, sugestoes, anexos, perfis, feriados, jornada, agora = new Date(), origem = "semanal" } = d;
+  const { chamados, eventos = [], sessoes, sugestoes = [], anexos = [], perfis = [], feriados, jornada, agora = new Date(), origem = "semanal" } = d;
+  const o = { titulo: "Sistema de chamados: relatório da semana", subtitulo: null, periodos: null, diasDia: 90, semanas: 26, diasGrupo: 90,
+    brutos: true, atividades: false, chamadosDesde: null, ...(d.opcoes || {}) };
   const agoraMs = agora.getTime(), hoje = chave(agoraMs);
   const jor = { ini: paraMin(jornada?.ini || "07:30"), fim: paraMin(jornada?.fim || "17:08"), ai: paraMin(jornada?.almoco_ini || "11:40"), af: paraMin(jornada?.almoco_fim || "12:40") };
   const capDia = jor.fim - jor.ini - (jor.af - jor.ai);
@@ -108,30 +112,39 @@ export async function montarPlanilha(ExcelJS, d) {
   ] });
 
   // ---------- Resumo ----------
-  const iniSemana = meiaNoite(segunda(hoje)), r7 = periodo(iniSemana, agoraMs), r30 = periodo(agoraMs - 30 * 864e5, agoraMs);
+  const iniSemana = meiaNoite(segunda(hoje));
+  const pers = (o.periodos || [{ nome: "Esta semana", ini: iniSemana, fim: agoraMs }, { nome: "Últimos 30 dias", ini: agoraMs - 30 * 864e5, fim: agoraMs }])
+    .map((p) => ({ nome: p.nome, ...periodo(p.ini, p.fim) }));
+  const nP = pers.length;
   const abertos = trabalho.filter((c) => ["aberto", "em_andamento", "pausado"].includes(c.status));
   const estourados = abertos.filter((c) => c.prazo_em && ms(c.prazo_em) < agoraMs);
   const ult30 = Object.entries(dia).filter(([k]) => meiaNoite(k) >= agoraMs - 30 * 864e5).sort((a, b) => b[1].min - a[1].min);
   const rs = wb.addWorksheet("Resumo", { properties: { tabColor: { argb: COR.tinta } }, views: [{ showGridLines: false }] });
-  rs.columns = [{ width: 38 }, { width: 20 }, { width: 20 }, { width: 46 }];
-  rs.addRow(["Sistema de chamados: relatório da semana"]).font = { bold: true, size: 16 };
-  rs.addRow([`Gerado em ${brt(agora).toISOString().slice(0, 16).replace("T", " às ").replace(/^(\d{4})-(\d\d)-(\d\d)/, "$3/$2/$1")} · ${origem === "semanal" ? "automático (sexta-feira)" : "gerado à mão"}`]).font = { color: { argb: COR.cinza } };
+  rs.columns = [{ width: 38 }, ...pers.map(() => ({ width: 20 })), { width: 46 }];
+  rs.addRow([o.titulo]).font = { bold: true, size: 16 };
+  rs.addRow([o.subtitulo || `Gerado em ${brt(agora).toISOString().slice(0, 16).replace("T", " às ").replace(/^(\d{4})-(\d\d)-(\d\d)/, "$3/$2/$1")} · ${origem === "semanal" ? "automático (sexta-feira)" : "gerado à mão"}`]).font = { color: { argb: COR.cinza } };
   rs.addRow([`Horário de trabalho: ${jornada?.ini?.slice(0, 5) || "07:30"} às ${jornada?.fim?.slice(0, 5) || "17:08"}, almoço ${jornada?.almoco_ini?.slice(0, 5) || "11:40"}–${jornada?.almoco_fim?.slice(0, 5) || "12:40"} (${Math.floor(capDia / 60)} h ${capDia % 60} min úteis por dia)`]).font = { color: { argb: COR.cinza } };
   rs.addRow([]);
-  const cabR = rs.addRow(["Indicador", "Esta semana", "Últimos 30 dias", "Como é calculado"]);
+  const cabR = rs.addRow(["Indicador", ...pers.map((p) => p.nome), "Como é calculado"]);
   cabR.eachCell((c) => { c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COR.tinta } }; });
-  const linhaR = (nome, a, b, como, fmt) => { const r = rs.addRow([nome, a, b, como]); if (fmt) { r.getCell(2).numFmt = fmt; r.getCell(3).numFmt = fmt; } r.getCell(4).font = { color: { argb: COR.cinza }, size: 9 }; r.getCell(4).alignment = { wrapText: true }; r.getCell(2).alignment = r.getCell(3).alignment = { horizontal: "right" }; return r; };
-  linhaR("Horas trabalhadas", minParaDia(r7.min), minParaDia(r30.min), "Tempo com alguma tarefa em andamento (trechos simultâneos contam uma vez)", "[h]:mm");
-  linhaR("Horas disponíveis no expediente", minParaDia(r7.cap), minParaDia(r30.cap), "Dias úteis × horas úteis por dia (sem feriados e folgas)", "[h]:mm");
-  const ocR = linhaR("Ocupação do expediente", r7.ocup, r30.ocup, "Horas trabalhadas ÷ horas disponíveis", "0%");
-  linhaR("Dias com trabalho registrado", r7.diasTrab, r30.diasTrab, "Dias com pelo menos um trecho de trabalho");
-  linhaR("Chamados novos", r7.novos, r30.novos, "Abertos no período (sem compromissos)");
-  linhaR("Chamados concluídos", r7.concl, r30.concl, "Concluídos no período (sem atividades lançadas depois)");
-  const pR = linhaR("Concluídos dentro do prazo", r7.pct, r30.pct, `Esta semana: ${r7.bom} de ${r7.cp}. Últimos 30 dias: ${r30.bom} de ${r30.cp}`, "0%");
-  linhaR("Da abertura à conclusão (mediana)", r7.med == null ? null : r7.med / 864e5, r30.med == null ? null : r30.med / 864e5, "Metade dos chamados levou menos que isso", "[h]:mm");
-  linhaR("Nota média das avaliações", r7.nota, r30.nota, `${r7.navs} avaliação(ões) na semana, ${r30.navs} em 30 dias`, "0.0");
+  const linhaR = (nome, vals, como, fmt) => {
+    const r = rs.addRow([nome, ...vals, como]);
+    for (let j = 2; j <= nP + 1; j++) { if (fmt) r.getCell(j).numFmt = fmt; r.getCell(j).alignment = { horizontal: "right" }; }
+    r.getCell(nP + 2).font = { color: { argb: COR.cinza }, size: 9 }; r.getCell(nP + 2).alignment = { wrapText: true };
+    return r;
+  };
+  const cada = (f) => pers.map(f);
+  linhaR("Horas trabalhadas", cada((p) => minParaDia(p.min)), "Tempo com alguma tarefa em andamento (trechos simultâneos contam uma vez)", "[h]:mm");
+  linhaR("Horas disponíveis no expediente", cada((p) => minParaDia(p.cap)), "Dias úteis × horas úteis por dia (sem feriados e folgas)", "[h]:mm");
+  const ocR = linhaR("Ocupação do expediente", cada((p) => p.ocup), "Horas trabalhadas ÷ horas disponíveis", "0%");
+  linhaR("Dias com trabalho registrado", cada((p) => p.diasTrab), "Dias com pelo menos um trecho de trabalho");
+  linhaR("Chamados novos", cada((p) => p.novos), "Abertos no período (sem compromissos)");
+  linhaR("Chamados concluídos", cada((p) => p.concl), "Concluídos no período (sem atividades lançadas depois)");
+  const pR = linhaR("Concluídos dentro do prazo", cada((p) => p.pct), pers.map((p) => `${p.nome}: ${p.bom} de ${p.cp}`).join(". "), "0%");
+  linhaR("Da abertura à conclusão (mediana)", cada((p) => (p.med == null ? null : p.med / 864e5)), "Metade dos chamados levou menos que isso", "[h]:mm");
+  linhaR("Nota média das avaliações", cada((p) => p.nota), pers.map((p) => `${p.navs} avaliação(ões) em ${p.nome.toLowerCase()}`).join(", "), "0.0");
   rs.addRow([]);
-  const cabA = rs.addRow(["Agora", "Quantidade", "", ""]);
+  const cabA = rs.addRow(["Agora", "Quantidade", ...Array(nP).fill("")]);
   cabA.eachCell((c) => { c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COR.tinta } }; });
   rs.addRow(["Chamados em aberto", abertos.length]);
   const est = rs.addRow(["Com prazo estourado", estourados.length]);
@@ -139,18 +152,22 @@ export async function montarPlanilha(ExcelJS, d) {
   rs.addRow(["Na fila sem horário", abertos.filter((c) => !c.agendado_para).length]);
   if (ult30.length) rs.addRow(["Dia com mais horas (30 dias)", `${dataDe(ult30[0][0]).toISOString().slice(0, 10).split("-").reverse().join("/")} · ${Math.floor(ult30[0][1].min / 60)} h ${String(Math.round(ult30[0][1].min % 60)).padStart(2, "0")}`]);
   rs.addRow([]);
-  const cabI = rs.addRow(["Abas deste arquivo", "", "", ""]);
+  const cabI = rs.addRow(["Abas deste arquivo", ...Array(nP + 1).fill("")]);
   cabI.eachCell((c) => { c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COR.tinta } }; });
-  [["Produtividade por dia", "Cada dia dos últimos 90: horas, ocupação, concluídos e prazo"], ["Produtividade por semana", "As mesmas contas, semana a semana (26 semanas)"],
-    ["Por tipo", "Volume, prazo e horas por tipo de chamado (90 dias)"], ["Por setor", "Quem pede, quanto e com que resultado (90 dias)"],
-    ["Chamados", "Todos os chamados, com colunas legíveis e filtros"], ["Dados - …", "Tabelas completas do banco (cópia de segurança)"]]
-    .forEach(([a, b]) => { const r = rs.addRow([a, "", "", b]); r.getCell(4).font = { color: { argb: COR.cinza } }; });
-  [pR.getCell(2), pR.getCell(3)].forEach((c) => { if (c.value != null) c.font = { bold: true, color: { argb: c.value >= 0.9 ? COR.bom : c.value < 0.7 ? COR.ruim : COR.tinta } }; });
-  [ocR.getCell(2), ocR.getCell(3)].forEach((c) => { c.font = { bold: true }; });
+  [["Produtividade por dia", `Cada dia dos últimos ${o.diasDia}: horas, ocupação, concluídos e prazo`], ["Produtividade por semana", `As mesmas contas, semana a semana (até ${o.semanas} semanas)`],
+    ["Por tipo", `Volume, prazo e horas por tipo de chamado (${o.diasGrupo} dias)`], ["Por setor", `Quem pede, quanto e com que resultado (${o.diasGrupo} dias)`],
+    ["Chamados", o.chamadosDesde ? "Os chamados do período, com colunas legíveis e filtros" : "Todos os chamados, com colunas legíveis e filtros"],
+    ...(o.atividades ? [["Atividades", "Tudo o que aconteceu com os chamados no período"], ["Tempo real", "Cada trecho de trabalho, com início, fim e duração"]] : []),
+    ...(o.brutos ? [["Dados - …", "Tabelas completas do banco (cópia de segurança)"]] : [])]
+    .forEach(([a, b]) => { const r = rs.addRow([a, ...Array(nP).fill(""), b]); r.getCell(nP + 2).font = { color: { argb: COR.cinza } }; });
+  for (let j = 2; j <= nP + 1; j++) {
+    const c = pR.getCell(j); if (c.value != null) c.font = { bold: true, color: { argb: c.value >= 0.9 ? COR.bom : c.value < 0.7 ? COR.ruim : COR.tinta } };
+    ocR.getCell(j).font = { bold: true };
+  }
 
   // ---------- Produtividade por dia ----------
   const linhasDia = [];
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < o.diasDia; i++) {
     const k = somaDias(hoje, -i), x = dia[k], u = util(k);
     if (!u && !x?.min && !x?.concl) continue;
     const w = new Date(k + "T12:00:00Z").getUTCDay();
@@ -175,7 +192,7 @@ export async function montarPlanilha(ExcelJS, d) {
 
   // ---------- Produtividade por semana ----------
   const linhasSem = [], primeiroDia = Object.keys(dia).sort()[0] || hoje;
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < o.semanas; i++) {
     const k0 = somaDias(segunda(hoje), -7 * i);
     if (k0 < segunda(primeiroDia)) break;                 // não lista semanas antes do primeiro registro
     let min = 0, cap = 0, concl = 0, bom = 0, ruim = 0, novos = 0, dt = 0; const tarefas = new Set();
@@ -192,7 +209,7 @@ export async function montarPlanilha(ExcelJS, d) {
   if (linhasSem.length) { const n = linhasSem.length + 1; barra(wsem, `E2:E${n}`); barra(wsem, `D2:D${n}`, "FF7A3FE0"); semaforoPct(wsem, `M2:M${n}`); }
 
   // ---------- Por tipo e por setor (90 dias) ----------
-  const ini90 = agoraMs - 90 * 864e5, em90 = (v) => v && ms(v) >= ini90;
+  const ini90 = agoraMs - o.diasGrupo * 864e5, em90 = (v) => v && ms(v) >= ini90;
   const minPorChamado = {};
   for (const s of sessoes) { if (!em90(s.inicio)) continue; const a = ms(s.inicio), b = s.fim ? ms(s.fim) : agoraMs; minPorChamado[s.chamado_id] = (minPorChamado[s.chamado_id] || 0) + Math.max(0, b - a) / 60000; }
   const agrupa = (chaveFn, nomeFn) => {
@@ -222,7 +239,8 @@ export async function montarPlanilha(ExcelJS, d) {
   if (porSetor.length) { barra(wsg, `B2:B${porSetor.length + 1}`); semaforoPct(wsg, `E2:E${porSetor.length + 1}`); }
 
   // ---------- Chamados (detalhado) ----------
-  const linhasCh = [...chamados].sort((a, b) => ms(b.criado_em) - ms(a.criado_em)).map((c) => {
+  const desdeCh = o.chamadosDesde ? ms(o.chamadosDesde) : null;
+  const linhasCh = chamados.filter((c) => !desdeCh || [c.criado_em, c.concluido_em, c.atualizado_em, c.cancelado_em].some((v) => v && ms(v) >= desdeCh)).sort((a, b) => ms(b.criado_em) - ms(a.criado_em)).map((c) => {
     const sp = situacaoPrazo(c), fimRef = c.status === "concluido" ? ms(c.concluido_em) : agoraMs;
     return { id: c.id, criado: brt(c.criado_em), nome: c.nome || "", setor: c.cargo || "", tipo: c.tipo === "outros" && c.tipo_outro ? c.tipo_outro : TIPOS[c.tipo] || c.tipo,
       urg: URG[c.importancia]?.[0] || c.importancia, status: STATUS[c.status] || c.status, obs: c.observacoes || "",
@@ -252,7 +270,25 @@ export async function montarPlanilha(ExcelJS, d) {
     r.getCell("obs").alignment = { wrapText: false };
   });
 
+  // ---------- atividades e tempo real, legíveis (para compartilhar) ----------
+  if (o.atividades) {
+    const desdeA = o.chamadosDesde ? ms(o.chamadosDesde) : 0;
+    const tituloDe = (c) => (c?.observacoes ? String(c.observacoes).split("\n")[0].slice(0, 120) : c ? TIPOS[c.tipo] || c.tipo : "");
+    const evs = eventos.filter((e) => ms(e.criado_em) >= desdeA).sort((a, b) => ms(a.criado_em) - ms(b.criado_em))
+      .map((e) => ({ quando: brt(e.criado_em), ch: e.chamado_id, tarefa: tituloDe(porId[e.chamado_id]), acao: EVENTOS[e.acao] || e.acao, det: e.detalhe || "", por: e.feito_por || "" }));
+    tabela(wb.addWorksheet("Atividades"), [{ t: "Data e hora", k: "quando", w: 16, fmt: "dd/mm/yyyy hh:mm" }, { t: "Chamado", k: "ch", w: 9 }, { t: "Tarefa", k: "tarefa", w: 36 },
+      { t: "Atividade", k: "acao", w: 16 }, { t: "Detalhe", k: "det", w: 50 }, { t: "Por", k: "por", w: 18 }], evs);
+    const ses = sessoes.filter((x) => ms(x.inicio) >= desdeA).sort((a, b) => ms(a.inicio) - ms(b.inicio)).map((x) => {
+      const c = porId[x.chamado_id], b = x.fim ? ms(x.fim) : agoraMs;
+      return { ch: x.chamado_id, tarefa: tituloDe(c), nome: c?.nome || "", ini: brt(x.inicio), fim: x.fim ? brt(x.fim) : "Em andamento", dur: minParaDia((b - ms(x.inicio)) / 60000), manual: x.manual ? "Sim" : "" };
+    });
+    const wr = tabela(wb.addWorksheet("Tempo real"), [{ t: "Chamado", k: "ch", w: 9 }, { t: "Tarefa", k: "tarefa", w: 36 }, { t: "Pedido por", k: "nome", w: 18 },
+      { t: "Início", k: "ini", w: 16, fmt: "dd/mm/yyyy hh:mm" }, { t: "Fim", k: "fim", w: 16, fmt: "dd/mm/yyyy hh:mm" }, { t: "Duração", k: "dur", w: 10, fmt: "[h]:mm" }, { t: "Ajustado à mão", k: "manual", w: 12 }], ses);
+    if (ses.length) barra(wr, `F2:F${ses.length + 1}`, "FF7A3FE0");
+  }
+
   // ---------- dados brutos (cópia de segurança) ----------
+  if (o.brutos) {
   const datas = new Set(["criado_em", "atualizado_em", "agendado_para", "iniciado_em", "concluido_em", "cancelado_em", "avaliado_em", "prazo_em", "repeticao_ate", "inicio", "fim", "decidido_em", "novo_agendado_para", "lembrete_para"]);
   for (const [nome, linhas] of [["Dados - Chamados", chamados], ["Dados - Histórico", eventos], ["Dados - Tempo real", sessoes], ["Dados - Sugestões", sugestoes],
     ["Dados - Anexos", anexos], ["Dados - Pessoas", perfis], ["Dados - Feriados e folgas", feriados]]) {
@@ -261,6 +297,7 @@ export async function montarPlanilha(ExcelJS, d) {
     if (!cols.length) { ws.addRow(["(vazio)"]); continue; }
     tabela(ws, cols.map((k) => ({ t: k, k, w: datas.has(k) ? 17 : Math.min(40, Math.max(10, k.length + 2)), fmt: datas.has(k) ? "dd/mm/yyyy hh:mm" : undefined })),
       linhas.map((l) => Object.fromEntries(cols.map((k) => { const v = l[k]; return [k, datas.has(k) ? brt(v) : Array.isArray(v) ? v.join(",") : v && typeof v === "object" ? JSON.stringify(v) : v]; }))));
+  }
   }
   return await wb.xlsx.writeBuffer();
 }

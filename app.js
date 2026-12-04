@@ -540,28 +540,24 @@ async function gerarHistorico(dias, fmt) {
   let blob, nome;
 
   if (fmt === "xlsx") {
-    await carregarScript("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js");
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(linhas);
-    ws["!cols"] = [6, 17, 20, 16, 14, 11, 13, 17, 18, 17, 17, 12, 50, 40].map((w) => ({ wch: w }));
-    ws["!autofilter"] = { ref: ws["!ref"] };
-    XLSX.utils.book_append_sheet(wb, ws, "Chamados");
-    const nomesEv = { iniciado: "Iniciado", finalizado: "Finalizado", aberto: "Aberto", status: "Status", agenda: "Agenda", importancia: "Importância", nota: "Anotação", recorrencia: "Repetição", sugestao: "Sugestão", pausado: "Pausado", cancelado: "Cancelamento", devolutiva: "Devolutiva", avaliacao: "Avaliação", manual: "✎ Editado manualmente", anexo: "Anexo" };
-    const ws2 = XLSX.utils.json_to_sheet(ev.map((e) => ({ "Data e hora": CH.fmt(e.criado_em), "Chamado": e.chamado_id, "Atividade": nomesEv[e.acao] || e.acao, "Detalhe": e.detalhe || "", "Por": e.feito_por || "" })));
-    ws2["!cols"] = [17, 9, 13, 50, 20].map((w) => ({ wch: w }));
-    XLSX.utils.book_append_sheet(wb, ws2, "Atividades");
-    const { data: ses } = await sb.from("chamado_sessoes").select("*").gte("inicio", iso).order("inicio");
-    const wsR = XLSX.utils.json_to_sheet((ses || []).map((s) => {
-      const c = ch.find((x) => x.id === s.chamado_id) || S.chamados.find((x) => x.id === s.chamado_id) || {};
-      return { "Chamado": s.chamado_id, "Tarefa": c.observacoes ? c.observacoes.split("\n")[0] : (c.tipo ? tipoNome(c) : ""), "Pedido por": c.nome || "",
-        "Início real": CH.fmt(s.inicio), "Fim real": s.fim ? CH.fmt(s.fim) : "Em andamento", "Duração": duracao((s.fim ? new Date(s.fim) : new Date()) - new Date(s.inicio)) };
-    }));
-    wsR["!cols"] = [9, 40, 20, 17, 17, 12].map((w) => ({ wch: w }));
-    XLSX.utils.book_append_sheet(wb, wsR, "Tempo real");
-    const ws3 = XLSX.utils.aoa_to_sheet([["Histórico de chamados"], ["Período", periodo], ["Resumo", resumo], ["Gerado em", CH.fmt(ate)], ["Gerado por", S.me.nome]]);
-    ws3["!cols"] = [{ wch: 14 }, { wch: 50 }];
-    XLSX.utils.book_append_sheet(wb, ws3, "Resumo");
-    const buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+    // mesmo relatório da cópia semanal, recortado no período escolhido e sem as tabelas brutas do banco
+    await carregarScript("https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js");
+    const { montarPlanilha } = await import("./planilha.js");
+    const [{ data: ses }, { data: fer }] = await Promise.all([
+      sb.from("chamado_sessoes").select("*").gte("inicio", iso).order("inicio").limit(10000),
+      sb.from("dias_sem_expediente").select("*").order("data"),
+    ]);
+    const todos = new Map([...(S.chamados || []), ...ch].map((c) => [c.id, c]));
+    const hhmmJ = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+    const buf = await montarPlanilha(window.ExcelJS, {
+      chamados: [...todos.values()], eventos: ev, sessoes: ses || [], feriados: fer || [], agora: ate, origem: "manual",
+      jornada: { ini: hhmmJ(JORNADA.ini), fim: hhmmJ(JORNADA.fim), almoco_ini: hhmmJ(JORNADA.almocoIni), almoco_fim: hhmmJ(JORNADA.almocoFim) },
+      opcoes: {
+        titulo: "Histórico de chamados", subtitulo: `Período: ${periodo} · gerado por ${S.me.nome} em ${CH.fmt(ate)}`,
+        periodos: [{ nome: `Últimos ${dias} dias`, ini: desde.getTime(), fim: ate.getTime() }],
+        diasDia: dias, semanas: Math.ceil(dias / 7) + 1, diasGrupo: dias, brutos: false, atividades: true, chamadosDesde: iso,
+      },
+    });
     blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
     nome = nomeArq + ".xlsx";
   } else {
