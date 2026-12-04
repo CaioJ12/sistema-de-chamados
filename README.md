@@ -43,7 +43,7 @@ Nem tudo o que se faz num dia vira chamado. Pelo botão "＋ Atividade feita", a
 
 O mesmo vale para quem esquece de clicar em Finalizar. Na ficha do chamado, cada trecho de trabalho real pode ser ajustado, e um chamado que ficou "em andamento" pode ser encerrado no horário certo. O tempo trabalhado é recalculado, o trecho fica listrado e o histórico registra o horário antes e depois do ajuste.
 
-Na lista, além da busca por texto, dá para filtrar por quem pediu e por período de abertura (hoje, 7 dias, 30 dias, este mês, mês passado ou entre duas datas). E toda sexta às 18:00 o sistema gera sozinho uma cópia de segurança em Excel, com todo o histórico, guardada num bucket privado; a administradora baixa as 12 mais recentes em Minha conta.
+Na lista, além da busca por texto, dá para filtrar por quem pediu e por período de abertura (hoje, 7 dias, 30 dias, este mês, mês passado ou entre duas datas). E toda sexta às 18:00 o sistema gera sozinho uma cópia de segurança em Excel, guardada num bucket privado. Ela abre com um resumo da semana e dos últimos 30 dias, a produtividade por dia (horas trabalhadas, ocupação do expediente, início e fim do trabalho, concluídos dentro e fora do prazo) e por semana, números por tipo e por setor e uma lista detalhada dos chamados; no fim ficam todas as tabelas do banco; a administradora baixa as 12 mais recentes em Minha conta.
 
 ## Como é feito
 

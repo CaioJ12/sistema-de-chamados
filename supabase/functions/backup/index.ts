@@ -4,7 +4,8 @@
 // Variável opcional: SITE_URL (endereço do site, usado como "assunto" das notificações).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import * as XLSX from "npm:xlsx@0.18.5";
+import ExcelJS from "npm:exceljs@4.4.0";
+import { montarPlanilha } from "./planilha.js";
 import webpush from "npm:web-push@3.6.7";
 
 const cors = {
@@ -71,24 +72,11 @@ Deno.serve(async (req) => {
       tudo("chamados"), tudo("chamado_eventos"), tudo("chamado_sessoes"), tudo("sugestoes"), tudo("chamado_anexos"),
       tudo("perfis", "nome, cargo, email, papel, situacao, criado_em", "nome"), tudo("dias_sem_expediente", "*", "data"),
     ]);
-    const datas = ["criado_em", "atualizado_em", "agendado_para", "iniciado_em", "concluido_em", "cancelado_em", "avaliado_em", "prazo_em", "repeticao_ate", "inicio", "fim", "decidido_em", "novo_agendado_para", "lembrete_para"];
-    const legivel = (linhas: Record<string, unknown>[]) => linhas.map((l) => {
-      const o: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(l)) o[k] = datas.includes(k) ? br(v) : Array.isArray(v) ? v.join(",") : v;
-      return o;
-    });
-    const wb = XLSX.utils.book_new();
+    // planilha com análise (resumo, produtividade por dia e por semana, por tipo, por setor, chamados) + dados brutos
+    const { data: jor } = await admin.rpc("jornada");
     const agora = new Date();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
-      ["Cópia de segurança do sistema de chamados"], ["Gerada em", br(agora)], ["Origem", origem === "semanal" ? "Automática (sexta-feira)" : "Manual"],
-      ["Chamados", chamados.length], ["Eventos do histórico", eventos.length], ["Trechos de trabalho", sessoes.length],
-      ["Sugestões", sugestoes.length], ["Anexos (só os dados; os arquivos ficam no Storage)", anexos.length], ["Pessoas", perfis.length],
-    ]), "Resumo");
-    for (const [nome, linhas] of [["Chamados", chamados], ["Histórico", eventos], ["Tempo real", sessoes], ["Sugestões", sugestoes],
-      ["Anexos", anexos], ["Pessoas", perfis], ["Feriados e folgas", feriados]] as [string, Record<string, unknown>[]][]) {
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(legivel(linhas)), nome);
-    }
-    const bin = XLSX.write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
+    const bin = new Uint8Array(await montarPlanilha(ExcelJS, { chamados, eventos, sessoes, sugestoes, anexos, perfis, feriados,
+      jornada: Array.isArray(jor) ? jor[0] : jor, agora, origem }));
     const brt = new Date(agora.getTime() - 3 * 3600e3).toISOString().slice(0, 16).replace("T", "_").replace(":", "h");
     const nome = `copia-${brt}${origem === "manual" ? "-manual" : ""}.xlsx`;
     const up = await admin.storage.from("backups").upload(nome, new Uint8Array(bin),
