@@ -29,8 +29,11 @@ const COR = { tinta: "FF15181E", cinza: "FF646D7A", linha: "FFD9DDE3", zebra: "F
 export async function montarPlanilha(ExcelJS, d) {
   const { chamados, eventos = [], sessoes, sugestoes = [], anexos = [], perfis = [], feriados, jornada, agora = new Date(), origem = "semanal" } = d;
   const o = { titulo: "Sistema de chamados: relatório da semana", subtitulo: null, periodos: null, diasDia: 90, semanas: 26, diasGrupo: 90,
-    brutos: true, atividades: false, chamadosDesde: null, ...(d.opcoes || {}) };
+    brutos: true, atividades: false, chamadosDesde: null, inicio: null, ...(d.opcoes || {}) };
   const agoraMs = agora.getTime(), hoje = chave(agoraMs);
+  // dias antes de o.inicio (ex.: semana de integração) ficam fora de todas as contas
+  const iniK = o.inicio ? String(o.inicio).slice(0, 10) : null, iniMs = iniK ? meiaNoite(iniK) : -Infinity;
+  const valeK = (k) => !iniK || k >= iniK, vale = (v) => v && ms(v) >= iniMs;
   const jor = { ini: paraMin(jornada?.ini || "07:30"), fim: paraMin(jornada?.fim || "17:08"), ai: paraMin(jornada?.almoco_ini || "11:40"), af: paraMin(jornada?.almoco_fim || "12:40") };
   const capDia = jor.fim - jor.ini - (jor.af - jor.ai);
   const ferMap = Object.fromEntries((feriados || []).map((f) => [String(f.data).slice(0, 10), f]));
@@ -46,6 +49,7 @@ export async function montarPlanilha(ExcelJS, d) {
     let a = ms(s.inicio); const b = s.fim ? ms(s.fim) : agoraMs; if (!a || b <= a) continue;
     while (a < b) {
       const k = chave(a), corte = Math.min(b, meiaNoite(somaDias(k, 1)));
+      if (!valeK(k)) { a = corte; continue; }
       const x = D(k); x.iv.push([a, corte]); x.tarefas.add(s.chamado_id);
       x.ini = x.ini == null ? a : Math.min(x.ini, a); x.fim = x.fim == null ? corte : Math.max(x.fim, corte);
       a = corte;
@@ -63,8 +67,8 @@ export async function montarPlanilha(ExcelJS, d) {
     return ms(c.prazo_em) < agoraMs ? "Atrasado (em aberto)" : "No prazo (em aberto)";
   };
   for (const c of trabalho) {
-    if (c.criado_em && !c.registrado_depois) D(chave(ms(c.criado_em))).novos++;
-    if (c.status === "concluido" && c.concluido_em) {
+    if (c.criado_em && !c.registrado_depois && vale(c.criado_em)) D(chave(ms(c.criado_em))).novos++;
+    if (c.status === "concluido" && c.concluido_em && vale(c.concluido_em)) {
       const x = D(chave(ms(c.concluido_em)));
       if (c.registrado_depois) { x.depois++; continue; }
       x.concl++; const sp = situacaoPrazo(c);
@@ -75,6 +79,7 @@ export async function montarPlanilha(ExcelJS, d) {
 
   // ---------- indicadores de um período (para o resumo) ----------
   const periodo = (ini, fim) => {
+    ini = Math.max(ini, iniMs);
     const dentro = (v) => v && ms(v) >= ini && ms(v) < fim;
     const concl = trabalho.filter((c) => c.status === "concluido" && dentro(c.concluido_em) && !c.registrado_depois);
     const cp = concl.filter((c) => c.prazo_em), bom = cp.filter((c) => ms(c.concluido_em) <= ms(c.prazo_em)).length;
@@ -113,17 +118,19 @@ export async function montarPlanilha(ExcelJS, d) {
 
   // ---------- Resumo ----------
   const iniSemana = meiaNoite(segunda(hoje));
-  const pers = (o.periodos || [{ nome: "Esta semana", ini: iniSemana, fim: agoraMs }, { nome: "Últimos 30 dias", ini: agoraMs - 30 * 864e5, fim: agoraMs }])
+  const iniMes = meiaNoite(hoje.slice(0, 8) + "01");
+  const pers = (o.periodos || [{ nome: "Hoje", ini: meiaNoite(hoje), fim: agoraMs }, { nome: "Esta semana", ini: iniSemana, fim: agoraMs }, { nome: "Este mês", ini: iniMes, fim: agoraMs }])
     .map((p) => ({ nome: p.nome, ...periodo(p.ini, p.fim) }));
   const nP = pers.length;
   const abertos = trabalho.filter((c) => ["aberto", "em_andamento", "pausado"].includes(c.status));
   const estourados = abertos.filter((c) => c.prazo_em && ms(c.prazo_em) < agoraMs);
-  const ult30 = Object.entries(dia).filter(([k]) => meiaNoite(k) >= agoraMs - 30 * 864e5).sort((a, b) => b[1].min - a[1].min);
+  const ult30 = Object.entries(dia).filter(([k]) => meiaNoite(k) >= iniMes).sort((a, b) => b[1].min - a[1].min);
   const rs = wb.addWorksheet("Resumo", { properties: { tabColor: { argb: COR.tinta } }, views: [{ showGridLines: false }] });
   rs.columns = [{ width: 38 }, ...pers.map(() => ({ width: 20 })), { width: 46 }];
   rs.addRow([o.titulo]).font = { bold: true, size: 16 };
   rs.addRow([o.subtitulo || `Gerado em ${brt(agora).toISOString().slice(0, 16).replace("T", " às ").replace(/^(\d{4})-(\d\d)-(\d\d)/, "$3/$2/$1")} · ${origem === "semanal" ? "automático (sexta-feira)" : "gerado à mão"}`]).font = { color: { argb: COR.cinza } };
   rs.addRow([`Horário de trabalho: ${jornada?.ini?.slice(0, 5) || "07:30"} às ${jornada?.fim?.slice(0, 5) || "17:08"}, almoço ${jornada?.almoco_ini?.slice(0, 5) || "11:40"}–${jornada?.almoco_fim?.slice(0, 5) || "12:40"} (${Math.floor(capDia / 60)} h ${capDia % 60} min úteis por dia)`]).font = { color: { argb: COR.cinza } };
+  if (iniK) rs.addRow([`Contagem a partir de ${iniK.split("-").reverse().join("/")} (dias anteriores, de integração, ficam de fora)`]).font = { color: { argb: COR.cinza } };
   rs.addRow([]);
   const cabR = rs.addRow(["Indicador", ...pers.map((p) => p.nome), "Como é calculado"]);
   cabR.eachCell((c) => { c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COR.tinta } }; });
@@ -142,7 +149,7 @@ export async function montarPlanilha(ExcelJS, d) {
   linhaR("Chamados concluídos", cada((p) => p.concl), "Concluídos no período (sem atividades lançadas depois)");
   const pR = linhaR("Concluídos dentro do prazo", cada((p) => p.pct), pers.map((p) => `${p.nome}: ${p.bom} de ${p.cp}`).join(". "), "0%");
   linhaR("Da abertura à conclusão (mediana)", cada((p) => (p.med == null ? null : p.med / 864e5)), "Metade dos chamados levou menos que isso", "[h]:mm");
-  linhaR("Nota média das avaliações", cada((p) => p.nota), pers.map((p) => `${p.navs} avaliação(ões) em ${p.nome.toLowerCase()}`).join(", "), "0.0");
+  linhaR("Nota média das avaliações", cada((p) => p.nota), pers.map((p) => `${p.nome}: ${p.navs} avaliação(ões)`).join(". "), "0.0");
   rs.addRow([]);
   const cabA = rs.addRow(["Agora", "Quantidade", ...Array(nP).fill("")]);
   cabA.eachCell((c) => { c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COR.tinta } }; });
@@ -150,11 +157,11 @@ export async function montarPlanilha(ExcelJS, d) {
   const est = rs.addRow(["Com prazo estourado", estourados.length]);
   if (estourados.length) est.getCell(2).font = { bold: true, color: { argb: COR.ruim } };
   rs.addRow(["Na fila sem horário", abertos.filter((c) => !c.agendado_para).length]);
-  if (ult30.length) rs.addRow(["Dia com mais horas (30 dias)", `${dataDe(ult30[0][0]).toISOString().slice(0, 10).split("-").reverse().join("/")} · ${Math.floor(ult30[0][1].min / 60)} h ${String(Math.round(ult30[0][1].min % 60)).padStart(2, "0")}`]);
+  if (ult30.length) rs.addRow(["Dia com mais horas (este mês)", `${dataDe(ult30[0][0]).toISOString().slice(0, 10).split("-").reverse().join("/")} · ${Math.floor(ult30[0][1].min / 60)} h ${String(Math.round(ult30[0][1].min % 60)).padStart(2, "0")}`]);
   rs.addRow([]);
   const cabI = rs.addRow(["Abas deste arquivo", ...Array(nP + 1).fill("")]);
   cabI.eachCell((c) => { c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COR.tinta } }; });
-  [["Produtividade por dia", `Cada dia dos últimos ${o.diasDia}: horas, ocupação, concluídos e prazo`], ["Produtividade por semana", `As mesmas contas, semana a semana (até ${o.semanas} semanas)`],
+  [["Produtividade por dia", `Cada dia dos últimos ${o.diasDia}: horas, ocupação, concluídos e prazo`], ["Produtividade por semana", `Total de horas e contas de cada semana (até ${o.semanas} semanas)`], ["Produtividade por mês", "Total de horas e contas de cada mês"],
     ["Por tipo", `Volume, prazo e horas por tipo de chamado (${o.diasGrupo} dias)`], ["Por setor", `Quem pede, quanto e com que resultado (${o.diasGrupo} dias)`],
     ["Chamados", o.chamadosDesde ? "Os chamados do período, com colunas legíveis e filtros" : "Todos os chamados, com colunas legíveis e filtros"],
     ...(o.atividades ? [["Atividades", "Tudo o que aconteceu com os chamados no período"], ["Tempo real", "Cada trecho de trabalho, com início, fim e duração"]] : []),
@@ -169,6 +176,7 @@ export async function montarPlanilha(ExcelJS, d) {
   const linhasDia = [];
   for (let i = 0; i < o.diasDia; i++) {
     const k = somaDias(hoje, -i), x = dia[k], u = util(k);
+    if (!valeK(k)) break;
     if (!u && !x?.min && !x?.concl) continue;
     const w = new Date(k + "T12:00:00Z").getUTCDay();
     const cap = u ? capDia : 0, cp = (x?.bom || 0) + (x?.ruim || 0);
@@ -194,22 +202,44 @@ export async function montarPlanilha(ExcelJS, d) {
   const linhasSem = [], primeiroDia = Object.keys(dia).sort()[0] || hoje;
   for (let i = 0; i < o.semanas; i++) {
     const k0 = somaDias(segunda(hoje), -7 * i);
-    if (k0 < segunda(primeiroDia)) break;                 // não lista semanas antes do primeiro registro
+    if (k0 < segunda(primeiroDia) || (iniK && somaDias(k0, 6) < iniK)) break;                 // não lista semanas antes do primeiro registro
     let min = 0, cap = 0, concl = 0, bom = 0, ruim = 0, novos = 0, dt = 0; const tarefas = new Set();
-    for (let j = 0; j < 7; j++) { const k = somaDias(k0, j), x = dia[k]; if (util(k)) cap += capDia; if (!x) continue; min += x.min; concl += x.concl; bom += x.bom; ruim += x.ruim; novos += x.novos; if (x.min) dt++; x.tarefas.forEach((t) => tarefas.add(t)); }
-    linhasSem.push({ ini: dataDe(k0), fim: dataDe(somaDias(k0, 4)), cap: minParaDia(cap), min: minParaDia(min), ocup: cap ? min / cap : null, dt, media: dt ? minParaDia(min / dt) : null,
+    for (let j = 0; j < 7; j++) { const k = somaDias(k0, j), x = dia[k]; if (!valeK(k)) continue; if (util(k)) cap += capDia; if (!x) continue; min += x.min; concl += x.concl; bom += x.bom; ruim += x.ruim; novos += x.novos; if (x.min) dt++; x.tarefas.forEach((t) => tarefas.add(t)); }
+    linhasSem.push({ sit: k0 === segunda(hoje) ? "Em andamento" : "Fechada", ini: dataDe(k0), fim: dataDe(somaDias(k0, 4)), cap: minParaDia(cap), min: minParaDia(min), ocup: cap ? min / cap : null, dt, media: dt ? minParaDia(min / dt) : null,
       tarefas: tarefas.size, novos, concl, bom, ruim, pct: bom + ruim ? bom / (bom + ruim) : null });
   }
   const wsem = tabela(wb.addWorksheet("Produtividade por semana", { properties: { tabColor: { argb: COR.barra } } }), [
-    { t: "Semana (segunda)", k: "ini", w: 13, fmt: "dd/mm/yyyy" }, { t: "Até (sexta)", k: "fim", w: 12, fmt: "dd/mm/yyyy" },
+    { t: "Semana (segunda)", k: "ini", w: 13, fmt: "dd/mm/yyyy" }, { t: "Até (sexta)", k: "fim", w: 12, fmt: "dd/mm/yyyy" }, { t: "Situação", k: "sit", w: 13 },
     { t: "Horas disponíveis", k: "cap", w: 12, fmt: "[h]:mm" }, { t: "Horas trabalhadas", k: "min", w: 12, fmt: "[h]:mm" }, { t: "Ocupação", k: "ocup", w: 14, fmt: "0%" },
     { t: "Dias com trabalho", k: "dt", w: 10 }, { t: "Média por dia trabalhado", k: "media", w: 12, fmt: "[h]:mm" }, { t: "Tarefas trabalhadas", k: "tarefas", w: 11 },
     { t: "Chamados novos", k: "novos", w: 10 }, { t: "Concluídos", k: "concl", w: 11 }, { t: "Dentro do prazo", k: "bom", w: 10 }, { t: "Fora do prazo", k: "ruim", w: 10 }, { t: "% no prazo", k: "pct", w: 10, fmt: "0%" },
   ], linhasSem);
-  if (linhasSem.length) { const n = linhasSem.length + 1; barra(wsem, `E2:E${n}`); barra(wsem, `D2:D${n}`, "FF7A3FE0"); semaforoPct(wsem, `M2:M${n}`); }
+  if (linhasSem.length) { const n = linhasSem.length + 1; barra(wsem, `F2:F${n}`); barra(wsem, `E2:E${n}`, "FF7A3FE0"); semaforoPct(wsem, `N2:N${n}`); }
+
+  // ---------- Produtividade por mês ----------
+  const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const linhasMes = [], mes0 = (iniK && iniK > primeiroDia ? iniK : primeiroDia).slice(0, 7);
+  for (let m = hoje.slice(0, 7); m >= mes0; ) {
+    let min = 0, cap = 0, concl = 0, bom = 0, ruim = 0, novos = 0, dt = 0; const tarefas = new Set();
+    for (let k = m + "-01"; k.slice(0, 7) === m && k <= hoje; k = somaDias(k, 1)) {
+      if (!valeK(k)) continue; const x = dia[k]; if (util(k)) cap += capDia; if (!x) continue;
+      min += x.min; concl += x.concl; bom += x.bom; ruim += x.ruim; novos += x.novos; if (x.min) dt++; x.tarefas.forEach((t) => tarefas.add(t));
+    }
+    const sems = new Set(); for (let k = m + "-01"; k.slice(0, 7) === m && k <= hoje; k = somaDias(k, 1)) if (valeK(k) && util(k)) sems.add(segunda(k));
+    linhasMes.push({ mes: `${MESES[+m.slice(5) - 1]} de ${m.slice(0, 4)}`, sit: m === hoje.slice(0, 7) ? "Em andamento" : "Fechado", cap: minParaDia(cap), min: minParaDia(min), ocup: cap ? min / cap : null,
+      dt, media: dt ? minParaDia(min / dt) : null, mediaSem: sems.size ? minParaDia(min / sems.size) : null, tarefas: tarefas.size, novos, concl, bom, ruim, pct: bom + ruim ? bom / (bom + ruim) : null });
+    const [a, b] = m.split("-").map(Number); m = b === 1 ? `${a - 1}-12` : `${a}-${String(b - 1).padStart(2, "0")}`;
+  }
+  const wmes = tabela(wb.addWorksheet("Produtividade por mês", { properties: { tabColor: { argb: COR.barra } } }), [
+    { t: "Mês", k: "mes", w: 18 }, { t: "Situação", k: "sit", w: 13 }, { t: "Horas disponíveis", k: "cap", w: 12, fmt: "[h]:mm" }, { t: "Horas trabalhadas", k: "min", w: 12, fmt: "[h]:mm" },
+    { t: "Ocupação", k: "ocup", w: 14, fmt: "0%" }, { t: "Dias com trabalho", k: "dt", w: 10 }, { t: "Média por dia trabalhado", k: "media", w: 12, fmt: "[h]:mm" },
+    { t: "Média por semana", k: "mediaSem", w: 12, fmt: "[h]:mm" }, { t: "Tarefas trabalhadas", k: "tarefas", w: 11 },
+    { t: "Chamados novos", k: "novos", w: 10 }, { t: "Concluídos", k: "concl", w: 11 }, { t: "Dentro do prazo", k: "bom", w: 10 }, { t: "Fora do prazo", k: "ruim", w: 10 }, { t: "% no prazo", k: "pct", w: 10, fmt: "0%" },
+  ], linhasMes);
+  if (linhasMes.length) { const n = linhasMes.length + 1; barra(wmes, `E2:E${n}`); barra(wmes, `D2:D${n}`, "FF7A3FE0"); semaforoPct(wmes, `N2:N${n}`); }
 
   // ---------- Por tipo e por setor (90 dias) ----------
-  const ini90 = agoraMs - o.diasGrupo * 864e5, em90 = (v) => v && ms(v) >= ini90;
+  const ini90 = Math.max(agoraMs - o.diasGrupo * 864e5, iniMs), em90 = (v) => v && ms(v) >= ini90;
   const minPorChamado = {};
   for (const s of sessoes) { if (!em90(s.inicio)) continue; const a = ms(s.inicio), b = s.fim ? ms(s.fim) : agoraMs; minPorChamado[s.chamado_id] = (minPorChamado[s.chamado_id] || 0) + Math.max(0, b - a) / 60000; }
   const agrupa = (chaveFn, nomeFn) => {
@@ -239,7 +269,7 @@ export async function montarPlanilha(ExcelJS, d) {
   if (porSetor.length) { barra(wsg, `B2:B${porSetor.length + 1}`); semaforoPct(wsg, `E2:E${porSetor.length + 1}`); }
 
   // ---------- Chamados (detalhado) ----------
-  const desdeCh = o.chamadosDesde ? ms(o.chamadosDesde) : null;
+  const desdeCh = o.chamadosDesde || iniK ? Math.max(o.chamadosDesde ? ms(o.chamadosDesde) : -Infinity, iniMs) : null;
   const linhasCh = chamados.filter((c) => !desdeCh || [c.criado_em, c.concluido_em, c.atualizado_em, c.cancelado_em].some((v) => v && ms(v) >= desdeCh)).sort((a, b) => ms(b.criado_em) - ms(a.criado_em)).map((c) => {
     const sp = situacaoPrazo(c), fimRef = c.status === "concluido" ? ms(c.concluido_em) : agoraMs;
     return { id: c.id, criado: brt(c.criado_em), nome: c.nome || "", setor: c.cargo || "", tipo: c.tipo === "outros" && c.tipo_outro ? c.tipo_outro : TIPOS[c.tipo] || c.tipo,
@@ -272,7 +302,7 @@ export async function montarPlanilha(ExcelJS, d) {
 
   // ---------- atividades e tempo real, legíveis (para compartilhar) ----------
   if (o.atividades) {
-    const desdeA = o.chamadosDesde ? ms(o.chamadosDesde) : 0;
+    const desdeA = Math.max(o.chamadosDesde ? ms(o.chamadosDesde) : 0, iniMs);
     const tituloDe = (c) => (c?.observacoes ? String(c.observacoes).split("\n")[0].slice(0, 120) : c ? TIPOS[c.tipo] || c.tipo : "");
     const evs = eventos.filter((e) => ms(e.criado_em) >= desdeA).sort((a, b) => ms(a.criado_em) - ms(b.criado_em))
       .map((e) => ({ quando: brt(e.criado_em), ch: e.chamado_id, tarefa: tituloDe(porId[e.chamado_id]), acao: EVENTOS[e.acao] || e.acao, det: e.detalhe || "", por: e.feito_por || "" }));

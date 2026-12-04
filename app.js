@@ -554,7 +554,6 @@ async function gerarHistorico(dias, fmt) {
       jornada: { ini: hhmmJ(JORNADA.ini), fim: hhmmJ(JORNADA.fim), almoco_ini: hhmmJ(JORNADA.almocoIni), almoco_fim: hhmmJ(JORNADA.almocoFim) },
       opcoes: {
         titulo: "Histórico de chamados", subtitulo: `Período: ${periodo} · gerado por ${S.me.nome} em ${CH.fmt(ate)}`,
-        periodos: [{ nome: `Últimos ${dias} dias`, ini: desde.getTime(), fim: ate.getTime() }],
         diasDia: dias, semanas: Math.ceil(dias / 7) + 1, diasGrupo: dias, brutos: false, atividades: true, chamadosDesde: iso,
       },
     });
