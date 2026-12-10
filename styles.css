@@ -758,3 +758,6 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 /* visão da gerência: bloco que entrou junto com outro divide a largura, sem transparência (as cores não se misturam) */
 .blk.cascata { opacity: 1; box-shadow: -3px 0 0 var(--surface); }
 .blk.cascata.done, .blk.cascata.compromisso.done { opacity: 1; filter: saturate(.55); }
+
+/* cada coluna de dia é uma camada própria: os blocos em cascata nunca passam por cima do cabeçalho nem do menu */
+.ag-col { isolation: isolate; }
