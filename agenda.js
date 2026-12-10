@@ -231,8 +231,13 @@ function faixas(itens, expandir = false) {
     const n = Math.max(...grupo.map((g) => g.lane)) + 1;
     grupo.forEach((g) => {
       g.lanes = n; g.span = 1;
-      // cascata: cada bloco vai até a borda direita; o que entrou depois fica por cima, só no horário dele
-      if (expandir) { g.span = n - g.lane; g.z = g.lane + 1; }
+    });
+    // cascata: a principal ocupa a largura toda; quem entra junto pega a sua parte (metade, se forem duas)
+    // só no horário em que esteve junto, por cima, e depois a principal volta a ocupar tudo
+    if (expandir) grupo.forEach((g) => {
+      const local = Math.max(...grupo.filter((h) => h.ini < g.fim && h.fim > g.ini).map((h) => h.lane)) + 1;
+      if (g.lane === 0) { g.span = g.lanes; g.z = 3; return; }
+      g.lanes = local; g.span = local - g.lane; g.z = 3 + g.lane; g.cascata = true;
     });
     grupo = [];
   };
@@ -252,7 +257,7 @@ function bloco(it, y) {
     c.importancia === "urgente" && ativo(c) ? "urg" : "", atras ? "late" : "", h < 40 ? "tiny" : "", !it.proj && S.sobre?.alterados.has(c.id) ? "changed" : "", c.registrado_depois ? "manual" : "", c.compromisso ? "compromisso" : "", !it.proj && ativo(c) && c.prazo_em && new Date(c.prazo_em) < new Date() ? "sla" : ""].join(" ");
   const titulo = c.observacoes ? c.observacoes.split("\n")[0] : tipoNome(c);
   const w = 100 / (it.lanes || 1);
-  return `<div class="${cls}" data-id="${c.id}" ${it.proj ? "" : 'tabindex="0"'} role="button"
+  return `<div class="${cls}${it.cascata ? " cascata" : ""}" data-id="${c.id}" ${it.proj ? "" : 'tabindex="0"'} role="button"
       style="--c:${t.cor};top:${top}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w * (it.span || 1)}% - 4px)${it.z ? `;z-index:${it.z}` : ""}"
       title="${esc(`#${c.id} ${titulo} (${hhmm(it.inicio)}–${hhmm(it.termino)}${it.partes > 1 ? (mesmoDia(it.comeco, it.fimTotal) ? ", com pausa no almoço" : ", termina " + it.fimTotal.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit" }).replace(".", "") + " " + hhmm(minDoDia(it.fimTotal))) : ""})${it.proj ? ", repetição prevista" : c.auto_agendado ? ", posicionado automaticamente" : ""}`)}">
     <div class="blk-h">${meter(c.importancia)}${!it.proj && ehAdmin() && sugestoesPendentesDe(c.id).length ? '<span class="sg-dot" title="Sugestão pendente">💬</span>' : ""}<span class="t">${c.compromisso ? "📌 " : c.status === "em_andamento" ? "▶ " : c.status === "concluido" ? "✓ " : ""}${!it.proj && ativo(c) && c.prazo_em && new Date(c.prazo_em) < new Date() ? "⏱ " : ""}${esc(titulo)}</span></div>

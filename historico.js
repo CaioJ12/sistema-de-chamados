@@ -131,7 +131,7 @@ function blocoHistorico(it, y) {
   const titulo = c.observacoes ? c.observacoes.split("\n")[0] : tipoNome(c);
   const w = 100 / (it.lanes || 1);
   const ini = hhmm(Math.floor(it.ini)), fim = it.aberta ? "agora" : hhmm(Math.min(Math.floor(it.fim), 24 * 60 - 1));
-  return `<div class="blk real ${it.aberta ? "aberta" : ""} ${it.manual ? "manual" : ""} ${h < 34 ? "tiny" : ""}" data-id="${c.id}" tabindex="0" role="button"
+  return `<div class="blk real ${it.aberta ? "aberta" : ""} ${it.manual ? "manual" : ""} ${h < 34 ? "tiny" : ""}${it.cascata ? " cascata" : ""}" data-id="${c.id}" tabindex="0" role="button"
       style="--c:${t.cor};top:${top}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w * (it.span || 1)}% - 4px)${it.z ? `;z-index:${it.z}` : ""}"
       title="${esc(`#${c.id} ${titulo}: trabalhado de ${ini} a ${fim} (${duracao(it.ms)})${c.nome ? ", pedido por " + c.nome : ""}`)}">
     <div class="blk-h">${meter(c.importancia)}<span class="t">${it.aberta ? "▶ " : ""}${esc(titulo)}</span></div>

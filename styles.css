@@ -754,3 +754,7 @@ body.dragging, body.dragging * { cursor: grabbing !important; }
 .viz-tip { position: fixed; z-index: 50; background: var(--ink); color: var(--surface); font-size: .82rem; font-weight: 600; padding: 6px 10px; border-radius: 6px; pointer-events: none; max-width: 280px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
 .when.ind-periodo { display: inline-flex; flex-wrap: wrap; width: auto; max-width: 100%; grid-template-columns: none; }
 .when.ind-periodo button { flex: 0 0 auto; padding: 7px 14px; }
+
+/* visão da gerência: bloco que entrou junto com outro divide a largura, sem transparência (as cores não se misturam) */
+.blk.cascata { opacity: 1; box-shadow: -3px 0 0 var(--surface); }
+.blk.cascata.done, .blk.cascata.compromisso.done { opacity: 1; filter: saturate(.55); }
