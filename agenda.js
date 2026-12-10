@@ -188,7 +188,7 @@ function renderAgenda() {
     const blocosPar = pares.map((pr) => ({ par: pr, ini: Math.min(pr.d.ini, pr.a.ini), fim: Math.max(pr.d.fim, pr.a.fim) }));
     blocosPar.forEach((b) => (b.dur = b.fim - b.ini));
     itens.length = 0; itens.push(...resto, ...blocosPar);
-    faixas(itens);
+    faixas(itens, !ehAdmin());
     const util = (JORNADA.fim - JORNADA.ini) - (JORNADA.almocoFim - JORNADA.almocoIni);
     const ehHoje = mesmoDia(dia, hoje);
     return `
@@ -221,11 +221,21 @@ function renderAgenda() {
   renderFila();
 }
 
-// distribui blocos sobrepostos lado a lado
-function faixas(itens) {
+// distribui blocos sobrepostos lado a lado. Com "expandir" (visão da diretoria e da gerência), os blocos ficam em cascata:
+// cada um vai até a borda direita e o que começou depois aparece por cima, em vez de todos ficarem finos com espaço vazio.
+// Só muda a largura na tela: horários e durações continuam os mesmos.
+function faixas(itens, expandir = false) {
   itens.sort((a, b) => a.ini - b.ini || b.dur - a.dur);
   let grupo = [], fimGrupo = -1;
-  const fechar = () => { const n = Math.max(...grupo.map((g) => g.lane)) + 1; grupo.forEach((g) => (g.lanes = n)); grupo = []; };
+  const fechar = () => {
+    const n = Math.max(...grupo.map((g) => g.lane)) + 1;
+    grupo.forEach((g) => {
+      g.lanes = n; g.span = 1;
+      // cascata: cada bloco vai até a borda direita; o que entrou depois fica por cima, só no horário dele
+      if (expandir) { g.span = n - g.lane; g.z = g.lane + 1; }
+    });
+    grupo = [];
+  };
   for (const it of itens) {
     if (grupo.length && it.ini >= fimGrupo) fechar();
     const usadas = grupo.filter((g) => g.fim > it.ini).map((g) => g.lane);
@@ -243,7 +253,7 @@ function bloco(it, y) {
   const titulo = c.observacoes ? c.observacoes.split("\n")[0] : tipoNome(c);
   const w = 100 / (it.lanes || 1);
   return `<div class="${cls}" data-id="${c.id}" ${it.proj ? "" : 'tabindex="0"'} role="button"
-      style="--c:${t.cor};top:${top}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w}% - 4px)"
+      style="--c:${t.cor};top:${top}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w * (it.span || 1)}% - 4px)${it.z ? `;z-index:${it.z}` : ""}"
       title="${esc(`#${c.id} ${titulo} (${hhmm(it.inicio)}–${hhmm(it.termino)}${it.partes > 1 ? (mesmoDia(it.comeco, it.fimTotal) ? ", com pausa no almoço" : ", termina " + it.fimTotal.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit" }).replace(".", "") + " " + hhmm(minDoDia(it.fimTotal))) : ""})${it.proj ? ", repetição prevista" : c.auto_agendado ? ", posicionado automaticamente" : ""}`)}">
     <div class="blk-h">${meter(c.importancia)}${!it.proj && ehAdmin() && sugestoesPendentesDe(c.id).length ? '<span class="sg-dot" title="Sugestão pendente">💬</span>' : ""}<span class="t">${c.compromisso ? "📌 " : c.status === "em_andamento" ? "▶ " : c.status === "concluido" ? "✓ " : ""}${!it.proj && ativo(c) && c.prazo_em && new Date(c.prazo_em) < new Date() ? "⏱ " : ""}${esc(titulo)}</span></div>
     <div class="blk-s num">${it.partes > 1 ? (it.prox ? `${hhmm(it.ini)}–${hhmm(it.fim)}, continua ${mesmoDia(it.prox, it.dia) ? hhmm(minDoDia(it.prox)) : it.prox.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "") + " " + hhmm(minDoDia(it.prox))}` : `continuação até ${hhmm(it.fim)}`) : `${hhmm(it.ini)}–${hhmm(it.fim)}, ${esc(tipoNome(c))}`}${it.proj ? " 🔁" : ""}</div>
@@ -498,7 +508,7 @@ function blocoDividido(it, y) {
       <div class="blk-s num">${txt}</div>
     </div>`;
   };
-  return `<div class="split" style="top:${top}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w}% - 4px)">
+  return `<div class="split" style="top:${top}px;height:${h}px;left:calc(${it.lane * w}% + 2px);width:calc(${w * (it.span || 1)}% - 4px)${it.z ? `;z-index:${it.z}` : ""}">
     ${tri(d, "fim", "concluída")}
     ${tri(a, "novo", `${hhmm(a.ini)}–${hhmm(a.fim)}`)}
     <svg class="diag" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="0" y1="0" x2="100" y2="100" vector-effect="non-scaling-stroke"/></svg>
